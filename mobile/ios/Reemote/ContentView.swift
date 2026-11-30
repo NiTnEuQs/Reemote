@@ -27,6 +27,11 @@ struct ContentView: View {
     /// mémorisée qu'après une connexion réussie.
     @State private var typed: (id: UUID, password: String, remember: Bool)?
     @State private var failure: (title: String, message: String)?
+    /// État des ordinateurs, sondés toutes les 5 secondes.
+    @State private var presence: [String: Core.Presence] = [:]
+    @State private var update: String?
+    @Environment(\.openURL) private var openURL
+    private let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
 
     private let ticker = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
 
@@ -39,6 +44,7 @@ struct ContentView: View {
                     ForEach(store.machines) { m in
                         MachineCard(
                             machine: m,
+                            presence: presence[m.address],
                             remembered: store.saved(for: m.id) != nil,
                             onConnect: { connectClicked(m, wake: false) },
                             onWakeConnect: { connectClicked(m, wake: true) },
@@ -49,6 +55,19 @@ struct ContentView: View {
                     }
                 }
                 .padding(20)
+                VStack(spacing: 4) {
+                    Text("Reemote · version \(version)").font(.caption).foregroundStyle(Theme.muted)
+                    if let update {
+                        Button {
+                            openURL(URL(string: "https://github.com/NiTnEuQs/Reemote/releases/latest")!)
+                        } label: {
+                            Label("Mettre à jour vers la version \(update)", systemImage: "arrow.down.circle.fill")
+                                .font(.footnote.weight(.semibold))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 24)
             }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar {
@@ -105,6 +124,20 @@ struct ContentView: View {
         } message: {
             Text((failure?.message ?? "") + "\n\nVérifiez que l'accès à distance est activé sur l'ordinateur, que l'iPhone est sur le même réseau Wi-Fi et que Reemote a accès au réseau local (Réglages → Confidentialité → Réseau local).")
         }
+        .task(id: store.machines.map(\.address)) {
+            let addresses = Array(Set(store.machines.map(\.address)))
+            while !Task.isCancelled {
+                let results = await withTaskGroup(of: (String, Core.Presence).self) { group in
+                    for a in addresses { group.addTask { (a, Core.probe(a)) } }
+                    var out: [String: Core.Presence] = [:]
+                    for await (a, p) in group { out[a] = p }
+                    return out
+                }
+                presence = results
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+        .task { update = await newerRelease(than: version) }
         .onReceive(ticker) { _ in if connecting != nil { status = Core.status() } }
     }
 
@@ -209,8 +242,24 @@ struct ContentView: View {
     }
 }
 
+/// Numéro de la dernière release GitHub si elle est plus récente que `current`.
+func newerRelease(than current: String) async -> String? {
+    var req = URLRequest(url: URL(string: "https://api.github.com/repos/NiTnEuQs/Reemote/releases/latest")!)
+    req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    guard let (data, _) = try? await URLSession.shared.data(for: req),
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let tag = obj["tag_name"] as? String else { return nil }
+    let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+    func parts(_ v: String) -> [Int] {
+        let p = v.split(whereSeparator: { ".-+".contains($0) }).map { Int($0) ?? 0 }
+        return Array((p + [0, 0, 0]).prefix(3))
+    }
+    return parts(latest).lexicographicallyPrecedes(parts(current)) || parts(latest) == parts(current) ? nil : latest
+}
+
 struct MachineCard: View {
     let machine: Machine
+    let presence: Core.Presence?
     let remembered: Bool
     let onConnect: () -> Void
     let onWakeConnect: () -> Void
@@ -218,12 +267,47 @@ struct MachineCard: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
 
+    private var stateColor: Color {
+        switch presence {
+        case .available: return Theme.success
+        case .busy: return Theme.warning
+        default: return Theme.muted
+        }
+    }
+
+    private var stateLabel: String {
+        switch presence {
+        case .available: return "Allumé"
+        case .busy: return "Allumé · déjà contrôlé"
+        case .offline: return "Éteint ou injoignable"
+        case nil: return "Recherche…"
+        }
+    }
+
+    /// Icône : dégradé bleu si allumé, orange si déjà contrôlé, grise si éteint.
+    private var powerBadge: some View {
+        let colors: [Color] = switch presence {
+        case .available: [Theme.accent, Theme.violet]
+        case .busy: [Theme.warning, Color.orange]
+        default: [Theme.border, Theme.border]
+        }
+        return RoundedRectangle(cornerRadius: 13)
+            .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+            .frame(width: 46, height: 46)
+            .overlay(Image(systemName: "power").font(.system(size: 20, weight: .bold))
+                .foregroundStyle(presence == .available || presence == .busy ? .white : Theme.muted))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                Image(systemName: "desktopcomputer").font(.system(size: 28)).foregroundStyle(Theme.accent)
+                powerBadge
                 VStack(alignment: .leading, spacing: 2) {
                     Text(machine.name).font(.system(size: 18, weight: .semibold))
+                    HStack(spacing: 6) {
+                        Circle().fill(stateColor).frame(width: 8, height: 8)
+                        Text(stateLabel).font(.caption).foregroundStyle(stateColor)
+                    }
                     Text(machine.address).foregroundStyle(Theme.muted).font(.subheadline)
                     if remembered {
                         Label("Mot de passe mémorisé", systemImage: "lock.fill").font(.caption).foregroundStyle(Theme.muted)

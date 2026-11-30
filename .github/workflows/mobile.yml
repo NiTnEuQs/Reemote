@@ -27,6 +27,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Tests du cœur (connexion, mot de passe mémorisé, présence)
+        run: cd mobile/core && cargo test --release
       - name: Cœur Rust (.so pour chaque processeur)
         run: |
           cargo install cargo-ndk --locked

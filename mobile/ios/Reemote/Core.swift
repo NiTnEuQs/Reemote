@@ -47,6 +47,17 @@ enum Core {
         return String(cString: buf)
     }
 
+    enum Presence { case offline, available, busy }
+
+    /// Bloquant (≈ 2 s) : à appeler hors du fil principal.
+    static func probe(_ address: String) -> Presence {
+        switch address.withCString({ tc_probe($0) }) {
+        case 1: return .available
+        case 2: return .busy
+        default: return .offline
+        }
+    }
+
     /// nil = signal envoyé, sinon message d'erreur.
     static func wake(mac: String, address: String) -> String? {
         var err = [CChar](repeating: 0, count: 256)

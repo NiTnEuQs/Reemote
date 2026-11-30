@@ -213,3 +213,9 @@ pub extern "system" fn Java_fr_reemote_mobile_Core_wake<'l>(
         Err(e) => env.new_string(e).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut()),
     }
 }
+
+/// 0 = éteint ou injoignable, 1 = allumé, 2 = allumé mais déjà contrôlé. Bloquant (≈ 2 s max).
+#[no_mangle]
+pub extern "system" fn Java_fr_reemote_mobile_Core_probe<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, address: JString<'l>) -> jint {
+    opt_string(&mut env, &address).map_or(0, |a| session::probe(&a))
+}

@@ -1,5 +1,7 @@
 package fr.reemote.mobile
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -38,7 +40,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -126,6 +136,24 @@ private fun App(store: Store) {
         return
     }
 
+    // État des ordinateurs (0 éteint, 1 allumé, 2 déjà contrôlé), sondés toutes les 5 s.
+    var presence by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    LaunchedEffect(machines) {
+        while (true) {
+            val list = machines
+            presence = coroutineScope {
+                list.map { m -> async(Dispatchers.IO) { m.address to Core.probe(m.address) } }.awaitAll().toMap()
+            }
+            delay(5000)
+        }
+    }
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+    var update by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { update = withContext(Dispatchers.IO) { newerRelease(version) } }
+
     Scaffold(
         containerColor = Bg,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -159,6 +187,7 @@ private fun App(store: Store) {
             items(machines, key = { it.id }) { m ->
                 MachineCard(
                     m,
+                    presence[m.address],
                     onConnect = { connectClicked(m, false) },
                     onWakeConnect = { connectClicked(m, true) },
                     onWake = {
@@ -170,6 +199,16 @@ private fun App(store: Store) {
                     onEdit = { editing = m },
                     onDelete = { deleting = m },
                 )
+            }
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Reemote · version $version", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    update?.let { v ->
+                        TextButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LATEST_APK)))
+                        }) { Text("⬇ Mettre à jour vers la version $v") }
+                    }
+                }
             }
         }
     }
@@ -269,6 +308,7 @@ private fun EmptyState() {
 @Composable
 private fun MachineCard(
     m: Machine,
+    state: Int?,
     onConnect: () -> Unit,
     onWakeConnect: () -> Unit,
     onWake: () -> Unit,
@@ -283,10 +323,21 @@ private fun MachineCard(
     ) {
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("🖥", fontSize = 30.sp)
+                PowerBadge(state)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(m.name, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                    val (color, label) = when (state) {
+                        1 -> Success to "Allumé"
+                        2 -> Warning to "Allumé · déjà contrôlé"
+                        0 -> Muted to "Éteint ou injoignable"
+                        else -> Muted to "Recherche…"
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, color = color, fontSize = 13.sp)
+                    }
                     Text(m.address, color = Muted, fontSize = 14.sp)
                     if (m.saved != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -460,4 +511,36 @@ private fun ModKey(label: String, bit: Int, mods: Int, sticky: StickyMods) {
 @Composable
 private fun SpecialKey(label: String, code: Int, remote: RemoteView?) {
     AssistChip(onClick = { remote?.special(code) }, label = { Text(label, fontSize = 13.sp) })
+}
+
+/** Icône de l'ordinateur : dégradé bleu s'il est allumé, orange s'il est déjà contrôlé, gris s'il est éteint. */
+@Composable
+private fun PowerBadge(state: Int?) {
+    val bg = when (state) {
+        1 -> Brush.linearGradient(listOf(Accent, Color(0xFF7C4DFF)))
+        2 -> Brush.linearGradient(listOf(Warning, Color(0xFFFF7A45)))
+        else -> Brush.linearGradient(listOf(Border, Border))
+    }
+    Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(bg), contentAlignment = Alignment.Center) {
+        Text("⏻", fontSize = 22.sp, color = if (state == 1 || state == 2) Color.White else Muted)
+    }
+}
+
+private const val LATEST_APK = "https://github.com/NiTnEuQs/Reemote/releases/latest/download/Reemote.apk"
+
+/** Numéro de la dernière release GitHub si elle est plus récente que [current], sinon null. */
+private fun newerRelease(current: String): String? = runCatching {
+    val c = URL("https://api.github.com/repos/NiTnEuQs/Reemote/releases/latest").openConnection() as HttpURLConnection
+    c.connectTimeout = 10_000
+    c.readTimeout = 10_000
+    c.setRequestProperty("Accept", "application/vnd.github+json")
+    val tag = c.inputStream.use { JSONObject(it.reader().readText()).getString("tag_name") }.trimStart('v', 'V')
+    if (compareVersions(tag, current) > 0) tag else null
+}.getOrNull()
+
+private fun compareVersions(a: String, b: String): Int {
+    fun parts(v: String) = v.trimStart('v', 'V').split('.', '-', '+').map { it.toIntOrNull() ?: 0 }.let { it + List(3) { 0 } }.take(3)
+    val (x, y) = parts(a) to parts(b)
+    for (i in 0 until 3) if (x[i] != y[i]) return x[i].compareTo(y[i])
+    return 0
 }

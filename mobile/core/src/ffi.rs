@@ -192,3 +192,9 @@ pub unsafe extern "C" fn tc_wake(mac: *const c_char, address: *const c_char, err
         }
     }
 }
+
+/// 0 = éteint ou injoignable, 1 = allumé, 2 = allumé mais déjà contrôlé. Bloquant (≈ 2 s max).
+#[no_mangle]
+pub unsafe extern "C" fn tc_probe(address: *const c_char) -> i32 {
+    opt_str(address).map_or(0, |a| session::probe(&a))
+}

@@ -77,6 +77,15 @@ pub fn status() -> String {
     STATUS.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
+/// 0 = éteint ou injoignable, 1 = allumé, 2 = allumé mais déjà contrôlé.
+pub fn probe(address: &str) -> i32 {
+    match client::probe(address) {
+        client::Presence::Offline => 0,
+        client::Presence::Available => 1,
+        client::Presence::Busy => 2,
+    }
+}
+
 pub fn wake(mac: &str, address: &str) -> Result<(), String> {
     let mac = wol::parse_mac(mac.trim())?;
     client::wake(&mac, address).map_err(|e| format!("{e:#}"))

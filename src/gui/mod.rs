@@ -4,6 +4,7 @@ pub mod indicator;
 mod remote;
 mod theme;
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use eframe::egui::{self, vec2, Align, Align2, Color32, Layout, RichText, ScrollArea, TextEdit, ViewportCommand};
 
-use crate::client;
+use crate::client::{self, Presence};
 use crate::config::{Config, Machine};
 use crate::crypto::{self, AuthFailed, Connected, Credential};
 use crate::system;
@@ -33,7 +34,7 @@ pub fn run() -> Result<()> {
         options,
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
-            Ok(Box::new(App::new()))
+            Ok(Box::new(App::new(&cc.egui_ctx)))
         }),
     )
     .map_err(|e| anyhow!("{e}"))
@@ -86,6 +87,44 @@ struct App {
     mac: Option<String>,
     pw_new: String,
     pw_confirm: String,
+    /// Adresses des ordinateurs à surveiller, et leur état (allumé, éteint, occupé).
+    watched: Arc<Mutex<Vec<String>>>,
+    presence: Arc<Mutex<HashMap<String, Presence>>>,
+    /// Nouvelle version disponible sur GitHub : (numéro, page de la release).
+    update: Arc<Mutex<Option<(String, String)>>>,
+}
+
+/// Sonde les ordinateurs de la liste toutes les 5 secondes, en parallèle.
+fn spawn_presence_watcher(ctx: egui::Context, watched: Arc<Mutex<Vec<String>>>, presence: Arc<Mutex<HashMap<String, Presence>>>) {
+    thread::spawn(move || loop {
+        let targets = watched.lock().unwrap().clone();
+        let probes: Vec<_> = targets
+            .into_iter()
+            .map(|t| thread::spawn(move || (client::probe(&t), t)))
+            .collect();
+        let results: HashMap<String, Presence> =
+            probes.into_iter().filter_map(|h| h.join().ok()).map(|(p, t)| (t, p)).collect();
+        let changed = *presence.lock().unwrap() != results;
+        if changed {
+            *presence.lock().unwrap() = results;
+            ctx.request_repaint();
+        }
+        thread::sleep(Duration::from_secs(5));
+    });
+}
+
+/// Regarde au démarrage puis toutes les 6 heures si une nouvelle version est publiée.
+fn spawn_update_checker(ctx: egui::Context, update: Arc<Mutex<Option<(String, String)>>>) {
+    thread::spawn(move || loop {
+        if let Some(json) = system::http_get(client::RELEASES_API) {
+            let found = client::newer_release(&json, env!("CARGO_PKG_VERSION"));
+            if found.is_some() {
+                *update.lock().unwrap() = found;
+                ctx.request_repaint();
+            }
+        }
+        thread::sleep(Duration::from_secs(6 * 3600));
+    });
 }
 
 enum Action {
@@ -96,7 +135,12 @@ enum Action {
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(ctx: &egui::Context) -> Self {
+        let watched = Arc::new(Mutex::new(Vec::new()));
+        let presence = Arc::new(Mutex::new(HashMap::new()));
+        let update = Arc::new(Mutex::new(None));
+        spawn_presence_watcher(ctx.clone(), watched.clone(), presence.clone());
+        spawn_update_checker(ctx.clone(), update.clone());
         Self {
             cfg: Config::load(),
             page: Page::Machines,
@@ -115,6 +159,9 @@ impl App {
             mac: system::mac(),
             pw_new: String::new(),
             pw_confirm: String::new(),
+            watched,
+            presence,
+            update,
         }
     }
 
@@ -214,6 +261,12 @@ impl App {
                 });
                 let _ = c.wake;
             }
+            Err(e) if e.downcast_ref::<crypto::Busy>().is_some() => {
+                if let Some(pw) = c.password {
+                    self.typed = Some((c.index, pw, c.remember));
+                }
+                self.notify("Cet ordinateur est déjà contrôlé par quelqu'un d'autre.", true);
+            }
             Err(e) => {
                 if let Some(pw) = c.password {
                     self.typed = Some((c.index, pw, c.remember));
@@ -260,7 +313,24 @@ impl App {
                     }
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    ui.label(theme::muted(format!("Version {}", env!("CARGO_PKG_VERSION"))).small());
+                    let update = self.update.lock().unwrap().clone();
+                    ui.horizontal(|ui| {
+                        ui.label(theme::muted(format!("Version {}", env!("CARGO_PKG_VERSION"))).small());
+                        if let Some((version, page)) = update {
+                            let btn = egui::Button::new(
+                                RichText::new(format!("⬇ Mettre à jour ({version})")).color(Color32::WHITE).small(),
+                            )
+                            .fill(theme::ACCENT)
+                            .stroke(egui::Stroke::NONE);
+                            if ui
+                                .add(btn)
+                                .on_hover_text(format!("Télécharger Reemote {version}. Notes de version : {page}"))
+                                .clicked()
+                            {
+                                system::open_url(system::latest_download_url());
+                            }
+                        }
+                    });
                     let (color, text) = match (&self.host.peer, self.host.running) {
                         (Some(_), _) => (theme::WARNING, "Cet ordinateur est contrôlé"),
                         (None, true) => (theme::SUCCESS, "Accès à distance activé"),
@@ -306,15 +376,35 @@ impl App {
             return;
         }
 
+        // Ordinateurs à sonder : mis à jour seulement si la liste a changé.
+        let addresses: Vec<String> = self.cfg.machines.iter().map(|m| m.address.clone()).collect();
+        {
+            let mut w = self.watched.lock().unwrap();
+            if *w != addresses {
+                *w = addresses;
+            }
+        }
+        let presence = self.presence.lock().unwrap().clone();
         let mut action = None;
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             for (i, m) in self.cfg.machines.iter().enumerate() {
                 theme::card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("🖥").size(34.0));
+                        let state = presence.get(&m.address).copied();
+                        let (color, text) = match state {
+                            Some(Presence::Available) => (theme::SUCCESS, "Allumé"),
+                            Some(Presence::Busy) => (theme::WARNING, "Allumé · déjà contrôlé"),
+                            Some(Presence::Offline) => (theme::MUTED, "Éteint ou injoignable"),
+                            None => (theme::MUTED, "Recherche…"),
+                        };
+                        // Icône colorée : verte si allumé, orange si déjà contrôlé, grise si éteint.
+                        ui.add_sized(vec2(44.0, 44.0), egui::Label::new(RichText::new("🖥").size(34.0).color(color)));
                         ui.vertical(|ui| {
-                            ui.label(theme::title(&m.name));
+                            ui.horizontal(|ui| {
+                                ui.label(theme::title(&m.name));
+                                theme::status_dot(ui, color, text);
+                            });
                             let mut info = m.address.clone();
                             if !m.mac.is_empty() {
                                 info += &format!("   ·   MAC {}", m.mac);

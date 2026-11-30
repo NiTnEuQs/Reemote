@@ -15,7 +15,7 @@ pub fn exe() -> PathBuf {
 }
 
 /// Évite l'apparition d'une fenêtre de console sous Windows.
-pub fn hidden(cmd: &mut Command) -> &mut Command {
+fn no_window(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -23,7 +23,52 @@ pub fn hidden(cmd: &mut Command) -> &mut Command {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+    cmd
+}
+
+/// Commande sans fenêtre de console et sans entrées/sorties.
+pub fn hidden(cmd: &mut Command) -> &mut Command {
+    no_window(cmd).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+}
+
+/// Téléchargement HTTPS via `curl`, présent d'office sur Windows 10+ et macOS
+/// (évite d'embarquer une pile TLS dans l'application).
+pub fn http_get(url: &str) -> Option<String> {
+    let out = no_window(Command::new("curl").args([
+        "-fsSL",
+        "--max-time",
+        "15",
+        "-H",
+        "Accept: application/vnd.github+json",
+        "-H",
+        "User-Agent: Reemote",
+        url,
+    ]))
+    .stdin(Stdio::null())
+    .output()
+    .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Ouvre une adresse dans le navigateur par défaut.
+pub fn open_url(url: &str) {
+    #[cfg(windows)]
+    let _ = hidden(Command::new("cmd").args(["/C", "start", "", url])).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = hidden(Command::new("open").arg(url)).spawn();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = hidden(Command::new("xdg-open").arg(url)).spawn();
+}
+
+/// Lien de téléchargement direct de l'installateur de la dernière version.
+pub fn latest_download_url() -> &'static str {
+    if cfg!(windows) {
+        "https://github.com/NiTnEuQs/Reemote/releases/latest/download/Reemote-Setup.exe"
+    } else if cfg!(target_os = "macos") {
+        "https://github.com/NiTnEuQs/Reemote/releases/latest/download/Reemote.dmg"
+    } else {
+        "https://github.com/NiTnEuQs/Reemote/releases/latest"
+    }
 }
 
 pub fn lock_path() -> PathBuf {

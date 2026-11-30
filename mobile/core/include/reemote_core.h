@@ -30,6 +30,9 @@ int32_t tc_text(const TcSession *s, const char *text);
 int32_t tc_key(const TcSession *s, uint8_t mods, uint32_t special, uint32_t ch);
 void tc_close(TcSession *s);
 
+// 0 = éteint ou injoignable, 1 = allumé, 2 = allumé mais déjà contrôlé (bloquant, ~2 s).
+int32_t tc_probe(const char *address);
+
 int32_t tc_wake(const char *mac, const char *address, char *err_buf, size_t err_len);
 
 #endif

@@ -29,6 +29,9 @@ object Core {
     @JvmStatic external fun key(h: Long, mods: Int, special: Int, ch: Int): Int
     @JvmStatic external fun close(h: Long)
 
+    /** 0 = éteint ou injoignable, 1 = allumé, 2 = déjà contrôlé. Bloquant (≈ 2 s). */
+    @JvmStatic external fun probe(address: String): Int
+
     /** null = signal envoyé, sinon message d'erreur. */
     @JvmStatic external fun wake(mac: String, address: String): String?
 

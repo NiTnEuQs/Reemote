@@ -50,7 +50,9 @@ pub fn run() -> Result<()> {
     let listener = TcpListener::bind(("0.0.0.0", cfg.port)).map_err(|e| anyhow!("port {} indisponible : {e}", cfg.port))?;
     log(&format!("Hôte démarré, en écoute sur le port {}", cfg.port));
 
-    // Une seule session à la fois.
+    // Chaque connexion est traitée à part : les sondes de présence répondent tout de suite,
+    // même pendant une session. Une seule session à la fois.
+    let busy = Arc::new(AtomicBool::new(false));
     for conn in listener.incoming() {
         let stream = match conn {
             Ok(s) => s,
@@ -59,20 +61,48 @@ pub fn run() -> Result<()> {
                 continue;
             }
         };
-        let peer = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_else(|_| "?".into());
-        // Relu à chaque connexion : un changement de mot de passe ou de qualité s'applique tout de suite.
-        let cfg = Config::load();
-        let Some(verifier) = cfg.verifier else {
-            log("Connexion refusée : aucun mot de passe défini");
-            continue;
-        };
-        match session(stream, &cfg, &verifier, &peer) {
-            Ok(()) => log(&format!("[{peer}] Session terminée")),
-            Err(e) => log(&format!("[{peer}] Session terminée : {e:#}")),
-        }
-        set_status("attente");
+        let busy = busy.clone();
+        thread::spawn(move || handle(stream, &busy));
     }
     Ok(())
+}
+
+/// Remet l'hôte à « libre » quand la session se termine, quoi qu'il arrive.
+struct BusyGuard<'a>(&'a AtomicBool);
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        set_status("attente");
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+fn handle(stream: TcpStream, busy: &AtomicBool) {
+    let peer = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_else(|_| "?".into());
+    match crypto::read_hello(&stream) {
+        Ok(crypto::Hello::Ping) => {
+            let _ = (&stream).write_all(&[b'P', b'O', b'N', b'G', busy.load(Ordering::SeqCst) as u8]);
+        }
+        Ok(crypto::Hello::Connect(cn)) => {
+            if busy.swap(true, Ordering::SeqCst) {
+                let _ = (&stream).write_all(&crypto::BUSY);
+                log(&format!("[{peer}] Refusé : une session est déjà en cours"));
+                return;
+            }
+            let _guard = BusyGuard(busy);
+            // Relu à chaque connexion : un changement de mot de passe ou de qualité s'applique tout de suite.
+            let cfg = Config::load();
+            let Some(verifier) = cfg.verifier else {
+                log("Connexion refusée : aucun mot de passe défini");
+                return;
+            };
+            match session(stream, cn, &cfg, &verifier, &peer) {
+                Ok(()) => log(&format!("[{peer}] Session terminée")),
+                Err(e) => log(&format!("[{peer}] Session terminée : {e:#}")),
+            }
+        }
+        Err(_) => {}
+    }
 }
 
 struct Dims {
@@ -80,8 +110,8 @@ struct Dims {
     h: AtomicU32,
 }
 
-fn session(stream: TcpStream, cfg: &Config, verifier: &[u8; 32], peer: &str) -> Result<()> {
-    let (mut tx, mut rx, client_os) = crypto::accept(stream, &cfg.install_salt, verifier)?;
+fn session(stream: TcpStream, cn: [u8; 16], cfg: &Config, verifier: &[u8; 32], peer: &str) -> Result<()> {
+    let (mut tx, mut rx, client_os) = crypto::accept_hello(stream, cn, &cfg.install_salt, verifier)?;
     log(&format!("[{peer}] Contrôle à distance ACTIF"));
     set_status(&format!("actif\t{peer}"));
 

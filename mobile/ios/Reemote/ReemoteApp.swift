@@ -22,6 +22,7 @@ enum Theme {
     static let muted = Color(red: 0x8C / 255, green: 0x95 / 255, blue: 0xA8 / 255)
     static let accent = Color(red: 0x5B / 255, green: 0x8C / 255, blue: 0xFF / 255)
     static let violet = Color(red: 0x7C / 255, green: 0x4D / 255, blue: 0xFF / 255)
+    static let warning = Color(red: 0xFF / 255, green: 0xB4 / 255, blue: 0x4D / 255)
     static let success = Color(red: 0x34 / 255, green: 0xD3 / 255, blue: 0x99 / 255)
     static let danger = Color(red: 0xF8 / 255, green: 0x5E / 255, blue: 0x5E / 255)
 }

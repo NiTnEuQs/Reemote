@@ -129,3 +129,57 @@ pub fn spawn_receiver(mut rx: Receiver, out: mpsc::Sender<Update>, repaint: impl
     });
     alive
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    /// Éteint, ou Reemote n'est pas lancé, ou injoignable.
+    Offline,
+    Available,
+    /// Une session est déjà en cours.
+    Busy,
+}
+
+/// Vérifie rapidement si Reemote répond sur cet ordinateur (≈ 2 s maximum).
+pub fn probe(target: &str) -> Presence {
+    use std::io::{Read, Write};
+    let Ok(addr) = resolve(target) else { return Presence::Offline };
+    let Ok(s) = TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) else {
+        return Presence::Offline;
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut hello = crate::crypto::PING.to_vec();
+    hello.extend_from_slice(&[0u8; 16]);
+    if (&s).write_all(&hello).is_err() {
+        return Presence::Offline;
+    }
+    let mut r = [0u8; 5];
+    match (&s).read_exact(&mut r) {
+        Ok(()) if &r[..4] == b"PONG" && r[4] == 1 => Presence::Busy,
+        // Une ancienne version de l'hôte ferme la connexion sans répondre : elle est bien là.
+        _ => Presence::Available,
+    }
+}
+
+/// Dernière version publiée sur GitHub, si elle est plus récente que `current`.
+/// Renvoie (version, adresse de la page de la release).
+pub fn newer_release(json: &str, current: &str) -> Option<(String, String)> {
+    let field = |name: &str| -> Option<String> {
+        let key = format!("\"{name}\"");
+        let rest = &json[json.find(&key)? + key.len()..];
+        let rest = &rest[rest.find('"')? + 1..];
+        Some(rest[..rest.find('"')?].to_string())
+    };
+    let tag = field("tag_name")?;
+    let url = field("html_url")?;
+    (parse_version(&tag)? > parse_version(current)?).then(|| (tag.trim_start_matches('v').to_string(), url))
+}
+
+pub fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
+    let mut it = s.trim().trim_start_matches(['v', 'V']).split(['.', '-', '+']).map(|p| p.parse::<u32>());
+    let major = it.next()?.ok()?;
+    let minor = it.next().and_then(Result::ok).unwrap_or(0);
+    let patch = it.next().and_then(Result::ok).unwrap_or(0);
+    Some((major, minor, patch))
+}
+
+pub const RELEASES_API: &str = "https://api.github.com/repos/NiTnEuQs/Reemote/releases/latest";

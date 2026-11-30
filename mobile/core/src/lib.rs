@@ -18,6 +18,9 @@ mod wol;
 
 pub mod session;
 
+#[cfg(test)]
+mod tests;
+
 /// Fonctions C pour iOS (voir `include/reemote_core.h`).
 pub mod ffi;
 

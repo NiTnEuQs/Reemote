@@ -25,6 +25,49 @@ use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use crate::proto;
 
 const MAGIC: &[u8; 4] = b"TLC2";
+/// Sonde de présence : « PING » + 16 octets (même longueur qu'une demande de connexion,
+/// pour que les anciennes versions de l'hôte la rejettent tout de suite au lieu d'attendre).
+pub const PING: &[u8; 4] = b"PING";
+/// Réponse de l'hôte quand une session est déjà en cours.
+pub const BUSY: [u8; 48] = {
+    let mut b = [0u8; 48];
+    b[0] = b'B';
+    b[1] = b'U';
+    b[2] = b'S';
+    b[3] = b'Y';
+    b
+};
+
+/// Erreur renvoyée quand l'ordinateur est déjà contrôlé par quelqu'un d'autre.
+#[derive(Debug)]
+pub struct Busy;
+
+impl fmt::Display for Busy {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("cet ordinateur est déjà contrôlé par quelqu'un d'autre")
+    }
+}
+
+impl std::error::Error for Busy {}
+
+/// Premier message reçu par l'hôte.
+pub enum Hello {
+    Ping,
+    Connect([u8; 16]),
+}
+
+/// Lit le premier message (20 octets) d'une connexion entrante.
+pub fn read_hello(stream: &TcpStream) -> Result<Hello> {
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let mut first = [0u8; 20];
+    (&*stream).read_exact(&mut first)?;
+    let cn: [u8; 16] = first[4..].try_into().unwrap();
+    match &first[..4] {
+        m if m == PING => Ok(Hello::Ping),
+        m if m == MAGIC => Ok(Hello::Connect(cn)),
+        _ => bail!("protocole inconnu"),
+    }
+}
 const MAX_MSG: usize = 256 * 1024 * 1024;
 
 /// Erreur renvoyée quand le mot de passe (ou la clé mémorisée) est refusé.
@@ -156,6 +199,9 @@ pub fn connect(stream: TcpStream, cred: Credential) -> Result<Connected> {
 
     let mut resp = [0u8; 48];
     (&stream).read_exact(&mut resp).context("l'ordinateur distant ne répond pas correctement")?;
+    if resp == BUSY {
+        return Err(Busy.into());
+    }
     let install_salt: [u8; 16] = resp[..16].try_into().unwrap();
     let key = match cred {
         Credential::Password(p) => verifier(&p, &install_salt)?,
@@ -178,20 +224,28 @@ pub fn connect(stream: TcpStream, cred: Credential) -> Result<Connected> {
 
 /// Côté hôte (l'ordinateur contrôlé). Renvoie aussi l'OS du client.
 pub fn accept(stream: TcpStream, install_salt: &[u8; 16], verifier: &[u8; 32]) -> Result<(Sender, Receiver, u8)> {
+    match read_hello(&stream)? {
+        Hello::Connect(cn) => accept_hello(stream, cn, install_salt, verifier),
+        Hello::Ping => bail!("sonde de présence inattendue"),
+    }
+}
+
+/// Suite de la poignée de main, une fois le nonce client `cn` lu par `read_hello`.
+pub fn accept_hello(
+    stream: TcpStream,
+    cn: [u8; 16],
+    install_salt: &[u8; 16],
+    verifier: &[u8; 32],
+) -> Result<(Sender, Receiver, u8)> {
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let mut first = [0u8; 20];
-    (&stream).read_exact(&mut first)?;
-    if &first[..4] != MAGIC {
-        bail!("protocole inconnu");
-    }
     let (salt, hn) = (random16()?, random16()?);
     let mut resp = install_salt.to_vec();
     resp.extend_from_slice(&salt);
     resp.extend_from_slice(&hn);
     (&stream).write_all(&resp)?;
 
-    let (c2h, h2c) = session_keys(verifier, &salt, &first[4..], &hn)?;
+    let (c2h, h2c) = session_keys(verifier, &salt, &cn, &hn)?;
     let mut tx = Sender::new(&h2c, stream.try_clone()?);
     let mut rx = Receiver::new(&c2h, stream);
     let hi = match rx.recv() {
