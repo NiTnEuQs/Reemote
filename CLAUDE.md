@@ -8,6 +8,7 @@ Wake-on-LAN. Windows et macOS (hôte + client), Android et iOS (clients). Dépô
 - **Langue** : tout le texte visible (interface, messages, erreurs, README) est en français. Je réponds en français.
 - **Pas de compilation automatique** après une modification pour la tester. Compiler et lancer les tests seulement avant une nouvelle version.
 - **Pas de nouvelle version sans demande explicite.** Quand on la demande : monter les numéros de version, pousser sur `main`, puis l'utilisateur publie la release sur GitHub (la session ne peut ni créer de release ni pousser de tag, erreur 403). La CI joint alors les 4 fichiers.
+- **Logique des numéros de version** : `année.mois.jour.patches` (sans zéro devant le mois ni le jour). Exemple : `2026.12.2.2` = version du 2 décembre 2026 avec 2 patches. Le dernier nombre compte les patches publiés le même jour (il repart à 0 ou 1 selon la convention choisie à chaque nouveau jour).
 - Numéros de version à garder synchronisés : `Cargo.toml`, `mobile/core/Cargo.toml`, `mobile/android/app/build.gradle.kts` (versionName + versionCode), `mobile/ios/project.yml` (MARKETING_VERSION + CURRENT_PROJECT_VERSION).
 - Pousser : `git -c push.negotiate=true push -q origin main`.
 - Terminer les messages de commit par les lignes `Co-Authored-By` et `Claude-Session` fournies par le système.
