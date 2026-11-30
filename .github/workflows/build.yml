@@ -1,0 +1,63 @@
+name: installateurs
+
+# Produit Reemote-Setup.exe (Windows) et Reemote.dmg (macOS universel)
+# à chaque push, et les attache à une release quand on pousse un tag « v0.2.0 ».
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Installateur (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$version" packaging\windows\reemote.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reemote-Windows
+          path: dist/Reemote-Setup.exe
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: dist/Reemote-Setup.exe
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: cargo test --release
+      - run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          lipo -create -output reemote-universel \
+            target/aarch64-apple-darwin/release/reemote \
+            target/x86_64-apple-darwin/release/reemote
+      - name: Image disque (.dmg)
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          packaging/macos/make-dmg.sh reemote-universel "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reemote-macOS
+          path: dist/Reemote.dmg
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: dist/Reemote.dmg

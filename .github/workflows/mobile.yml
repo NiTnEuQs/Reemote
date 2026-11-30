@@ -1,0 +1,89 @@
+name: apps-mobiles
+
+# Produit Reemote.apk (Android) et Reemote.ipa (iOS, non signée)
+# à chaque push, et les attache à une release quand on pousse un tag « v… ».
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Cœur Rust (.so pour chaque processeur)
+        run: |
+          cargo install cargo-ndk --locked
+          cd mobile/core
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/app/src/main/jniLibs build --release
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+      - name: Clé de signature (si configurée dans les secrets)
+        if: env.KEYSTORE_B64 != ''
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: APK
+        run: gradle -p mobile/android assembleRelease
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - run: mkdir -p dist && cp mobile/android/app/build/outputs/apk/release/app-release.apk dist/Reemote.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reemote-Android
+          path: dist/Reemote.apk
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: dist/Reemote.apk
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Cœur Rust (bibliothèque statique iOS)
+        run: cd mobile/core && cargo build --release --target aarch64-apple-ios
+      - name: Projet Xcode
+        run: |
+          brew install xcodegen
+          cd mobile/ios && xcodegen generate
+      - name: Compilation (sans signature)
+        run: |
+          cd mobile/ios
+          xcodebuild -project Reemote.xcodeproj -target Reemote -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: IPA
+        run: |
+          mkdir -p dist/Payload
+          cp -R mobile/ios/build/Release-iphoneos/Reemote.app dist/Payload/
+          cd dist && zip -qry Reemote.ipa Payload && rm -rf Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reemote-iOS
+          path: dist/Reemote.ipa
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: dist/Reemote.ipa

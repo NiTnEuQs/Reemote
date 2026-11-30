@@ -1,0 +1,80 @@
+use crate::config::{Config, Machine};
+use crate::proto::*;
+use crate::{frame, wol};
+
+#[test]
+fn proto_roundtrip() {
+    let msgs = vec![
+        ClientMsg::MouseMove { x: 1920, y: 7 },
+        ClientMsg::MouseButton { button: 1, down: true },
+        ClientMsg::Scroll { dy: -3 },
+        ClientMsg::Text("éà@€ ok".into()),
+        ClientMsg::Combo { mods: MOD_CTRL | MOD_SHIFT, key: KeyRef::Char('t') },
+        ClientMsg::Combo { mods: 0, key: KeyRef::Special(Special::F(12)) },
+        ClientMsg::Combo { mods: MOD_SHIFT, key: KeyRef::Special(Special::Left) },
+    ];
+    for m in msgs {
+        assert_eq!(ClientMsg::decode(&m.encode()).unwrap(), m);
+    }
+    assert!(ClientMsg::decode(&[10, 1]).is_err());
+    assert!(ClientMsg::decode(&[]).is_err());
+}
+
+#[test]
+fn frame_diff_and_dirty_rect() {
+    let (w, h) = (150, 70);
+    let mut rgba = vec![0u8; w * h * 4];
+    for (i, b) in rgba.iter_mut().enumerate() {
+        *b = (i * 7 % 251) as u8;
+    }
+    let mut a = Vec::new();
+    assert_eq!(frame::rgba_to_px(&rgba, w, h, 1, &mut a), (w, h));
+    // Les octets d'un pixel sont R, G, B, 255.
+    assert_eq!(a[0].to_le_bytes(), [rgba[0], rgba[1], rgba[2], 255]);
+
+    let mut out = Vec::new();
+    assert_eq!(frame::encode_tiles(None, &a, w, h, &mut out), 6);
+    let mut fb = vec![0u32; w * h];
+    assert_eq!(frame::apply_tiles(&mut fb, w, h, &out).unwrap(), Some((0, 0, w, h)));
+    assert_eq!(fb, a);
+
+    let mut b = a.clone();
+    b[69 * w + 149] = 0x123456;
+    assert_eq!(frame::encode_tiles(Some(&a), &b, w, h, &mut out), 1);
+    assert_eq!(frame::apply_tiles(&mut fb, w, h, &out).unwrap(), Some((128, 64, 150, 70)));
+    assert_eq!(fb, b);
+    let rect = frame::extract_rgba(&fb, w, (128, 64, 150, 70));
+    assert_eq!(rect.len(), 22 * 6 * 4);
+    assert_eq!(&rect[rect.len() - 4..], &0x123456u32.to_le_bytes());
+
+    assert_eq!(frame::encode_tiles(Some(&b), &b, w, h, &mut out), 0);
+    let mut s = Vec::new();
+    assert_eq!(frame::rgba_to_px(&rgba, w, h, 2, &mut s), (75, 35));
+    assert!(frame::apply_tiles(&mut fb, w, h, &[1, 0, 0, 0]).is_err());
+}
+
+#[test]
+fn wol_packet() {
+    let m = wol::parse_mac("aa:BB-cc:dd:ee:01").unwrap();
+    assert_eq!(m, [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 1]);
+    assert!(wol::parse_mac("zz:00:00:00:00:00").is_err());
+    let p = wol::magic_packet(&m);
+    assert_eq!(&p[..6], &[0xff; 6]);
+    assert_eq!(&p[96..], &m);
+}
+
+#[test]
+fn config_roundtrip() {
+    let mut c = Config::parse("");
+    c.verifier = Some([7; 32]);
+    c.fps = 20;
+    c.machines.push(Machine { name: "PC\tdu bureau".into(), address: "192.168.1.42".into(), mac: "AA:BB:CC:DD:EE:FF".into(), saved_key: Some(([1; 16], [2; 32])) });
+    c.machines.push(Machine { name: "Mac".into(), address: "mac.local".into(), mac: String::new(), saved_key: None });
+    let back = Config::parse(&c.serialize());
+    assert_eq!(back.install_salt, c.install_salt);
+    assert_eq!(back.verifier, c.verifier);
+    assert_eq!(back.fps, 20);
+    assert_eq!(back.machines[0].name, "PC du bureau");
+    assert_eq!(back.machines[0].saved_key, Some(([1; 16], [2; 32])));
+    assert_eq!(back.machines[1], c.machines[1]);
+}

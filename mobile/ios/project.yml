@@ -1,0 +1,49 @@
+# Projet Xcode décrit pour XcodeGen : `xcodegen generate` crée Reemote.xcodeproj.
+# Avant : compiler le cœur Rust → cd ../core && cargo build --release --target aarch64-apple-ios
+name: Reemote
+options:
+  bundleIdPrefix: fr.reemote
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Reemote:
+    type: application
+    platform: iOS
+    sources:
+      - path: Reemote
+    dependencies:
+      - sdk: Security.framework
+    settings:
+      base:
+        PRODUCT_NAME: Reemote
+        PRODUCT_BUNDLE_IDENTIFIER: fr.reemote.ios
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "3"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: Reemote/Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(PROJECT_DIR)/../core/include
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/../core/target/aarch64-apple-ios/release
+        OTHER_LDFLAGS: -lreemote_core
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_BITCODE: NO
+    info:
+      path: Reemote/Info.plist
+      properties:
+        CFBundleDisplayName: Reemote
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: Reemote se connecte à vos ordinateurs sur le réseau local pour les afficher, les contrôler et les allumer.
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIUserInterfaceStyle: Dark
