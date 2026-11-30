@@ -91,6 +91,17 @@ final class RemoteSession {
         tc_copy_frame(ptr, buf.assumingMemoryBound(to: UInt8.self), length)
     }
 
+    /// Écrans de l'hôte et écran actif ; `version` vaut 0 tant que la liste n'est pas arrivée.
+    func monitors() -> (version: Int, active: Int, names: [String]) {
+        var buf = [CChar](repeating: 0, count: 4096)
+        guard tc_monitors(ptr, &buf, 4096) == 0 else { return (0, 0, []) }
+        let parts = String(cString: buf).components(separatedBy: "\n")
+        guard parts.count >= 2 else { return (0, 0, []) }
+        return (Int(parts[0]) ?? 0, Int(parts[1]) ?? 0, Array(parts.dropFirst(2)))
+    }
+
+    func selectMonitor(_ i: Int) { _ = tc_select_monitor(ptr, UInt8(clamping: max(0, i))) }
+
     func move(_ x: Int, _ y: Int) { _ = tc_mouse_move(ptr, UInt32(max(0, x)), UInt32(max(0, y))) }
     func button(_ b: UInt8, down: Bool) { _ = tc_mouse_button(ptr, b, down) }
     func click(_ b: UInt8) { _ = tc_click(ptr, b) }

@@ -29,7 +29,7 @@ Wake-on-LAN. Windows et macOS (hôte + client), Android et iOS (clients). Dépô
 
 - Client → hôte : `TLC2` + nonce(16). Hôte → client : sel d'installation + sel de session + nonce hôte. Vérificateur = Argon2id(mot de passe, sel d'installation) ; clés de session dérivées par sens ; messages = longueur u32 + ChaCha20-Poly1305.
 - Sondage de présence : `PING`+16 octets → `PONG`+octet « occupé ». Les anciens hôtes ferment la connexion : traités comme « allumé ».
-- Écrans : l'hôte envoie `MSG_MONITORS` (liste + écran actif) ; le client répond `SelectMonitor(i)`. Les mobiles ignorent ce message.
+- Écrans : l'hôte envoie `MSG_MONITORS` (liste + écran actif) ; le client répond `SelectMonitor(i)`. Les mobiles mémorisent la liste (`Session::monitors`) et proposent un menu « Écran » quand il y en a plusieurs.
 - Une seule session à la fois (marqueur BUSY de 48 octets sinon).
 - L'hôte ne stocke que le vérificateur. Le client mémorise (sel, clé) après une connexion réussie seulement.
 - Écran : tuiles 64×64 différentielles, LZ4. Cmd et Ctrl sont échangés entre mac et non-mac.
