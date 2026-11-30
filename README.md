@@ -122,67 +122,17 @@ juste après le réveil.
 - **N'ouvrez pas le port 7878 sur Internet.** Pour un accès depuis l'extérieur, utilisez un VPN
   (Tailscale, WireGuard, VPN de la box) et connectez-vous à l'adresse VPN.
 
-## Compiler et produire les installateurs (développeurs)
-
-### Automatiquement (recommandé)
-
-Poussez le projet sur GitHub. Le workflow `.github/workflows/build.yml` produit
-`Reemote-Setup.exe` et `Reemote.dmg` (universel Intel + Apple Silicon) dans l'onglet
-**Actions**. Publier une **Release** sur GitHub (Releases → Draft a new release) les compile et les y joint automatiquement.
-
-### À la main
-
-- **Windows** : installez [Rust](https://rustup.rs) et [Inno Setup 6](https://jrsoftware.org/isinfo.php), puis :
-  ```
-  cargo build --release
-  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\windows\reemote.iss
-  ```
-- **macOS** : installez Rust, puis :
-  ```
-  cargo build --release
-  packaging/macos/make-dmg.sh target/release/reemote
-  ```
-
-Les installateurs sont créés dans `dist/`. Pour régénérer les icônes : `python3 packaging/tools/make_icons.py assets` et
-`python3 packaging/tools/make_mobile_icons.py` (nécessitent Pillow).
-
-### Apps mobiles
-
-Le dossier `mobile/core` est le cœur Rust partagé. Il reprend les mêmes fichiers que la version
-bureau (protocole, chiffrement, image) et expose une interface C (iOS) et JNI (Android).
-
-- **Automatiquement** : le workflow `.github/workflows/mobile.yml` produit `Reemote.apk` et
-  `Reemote.ipa`.
-- **Android à la main** : installez Android Studio (avec le NDK), puis :
-  ```
-  rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-  cargo install cargo-ndk
-  cd mobile/core && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/app/src/main/jniLibs build --release
-  ```
-  Ouvrez ensuite `mobile/android` dans Android Studio, puis **Build → Build APK**.
-- **iOS à la main (Mac)** :
-  ```
-  rustup target add aarch64-apple-ios && brew install xcodegen
-  cd mobile/core && cargo build --release --target aarch64-apple-ios
-  cd ../ios && xcodegen generate && open Reemote.xcodeproj
-  ```
-  Choisissez votre équipe dans *Signing & Capabilities*, puis lancez sur l'iPhone.
-- **Signature Android stable** : sans clé, la CI signe avec une clé de débogage différente à
-  chaque fois. Les mises à jour demandent alors de désinstaller d'abord. Pour l'éviter, créez une
-  clé (`keytool -genkey -v -keystore release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias reemote`)
-  et ajoutez dans les secrets GitHub : `ANDROID_KEYSTORE_BASE64` (contenu de `base64 release.jks`),
-  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
-
-### Supprimer les avertissements de sécurité (optionnel, payant)
-
-- **macOS** : avec un compte Apple Developer (99 $/an), signez en définissant
-  `MACOS_SIGN_IDENTITY="Developer ID Application: …"` avant `make-dmg.sh`, puis notarisez avec
-  `xcrun notarytool`.
-- **Windows** : un certificat de signature de code évite l'écran SmartScreen « Éditeur inconnu ».
-
 ## Limites actuelles
 
 - Seul l'écran principal est partagé.
 - Pas de presse-papiers partagé, pas de transfert de fichiers, pas de son.
 - Une connexion à la fois.
 - Ctrl+Alt+Suppr ne peut pas être envoyé.
+
+## Avertissement : développé avec l'IA
+
+Ce projet a été conçu et écrit avec l'aide d'une intelligence artificielle (Claude, d'Anthropic).
+Le code est fourni tel quel, sans garantie : il n'a pas fait l'objet d'un audit de sécurité
+indépendant et n'a été testé que sur un nombre limité d'appareils. Comme il permet de prendre le
+contrôle d'un ordinateur, utilisez-le sur des réseaux de confiance, choisissez un mot de passe
+solide et n'exposez jamais le port de l'application sur Internet. Vous l'utilisez à vos risques.
