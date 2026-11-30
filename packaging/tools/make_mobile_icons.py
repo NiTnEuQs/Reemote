@@ -35,30 +35,28 @@ d = f"{root}/ios/Reemote/Assets.xcassets/AppIcon.appiconset"
 os.makedirs(d, exist_ok=True)
 ios.convert("RGB").save(f"{d}/AppIcon.png")
 
-# Android classique (rond) + adaptatif (avant-plan transparent + fond dégradé).
+# Android : on reprend l'icône du bureau (assets/icon.png), carré arrondi sans l'ombre.
+src = Image.open("assets/icon.png").convert("RGBA").crop((100, 100, 925, 925))
 res = f"{root}/android/app/src/main/res"
 for name, px in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
-    big = gradient(px * 4).convert("RGBA")
-    glyph(ImageDraw.Draw(big), px * 4, k=1.1)
-    mask = Image.new("L", big.size, 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, px * 4 - 1, px * 4 - 1), fill=255)
-    out = Image.new("RGBA", big.size, (0, 0, 0, 0))
-    out.paste(big, (0, 0), mask)
-    os.makedirs(f"{res}/mipmap-{name}", exist_ok=True)
-    out.resize((px, px), Image.LANCZOS).save(f"{res}/mipmap-{name}/ic_launcher.png")
-
-    a = px * 108 // 48  # couche adaptative : 108 dp
-    fg = Image.new("RGBA", (a * 4, a * 4), (0, 0, 0, 0))
-    glyph(ImageDraw.Draw(fg), a * 4, k=0.8)
-    fg.resize((a, a), Image.LANCZOS).save(f"{res}/mipmap-{name}/ic_launcher_foreground.png")
-    gradient(a).save(f"{res}/mipmap-{name}/ic_launcher_background.png")
+    d = f"{res}/mipmap-{name}"
+    os.makedirs(d, exist_ok=True)
+    src.resize((px, px), Image.LANCZOS).save(f"{d}/ic_launcher.png")
+    # Couche adaptative de 108 dp : l'icône occupe 72 dp au centre (zone sûre), fond transparent.
+    a = px * 108 // 48
+    inner = px * 72 // 48
+    fg = Image.new("RGBA", (a, a), (0, 0, 0, 0))
+    fg.paste(src.resize((inner, inner), Image.LANCZOS), ((a - inner) // 2, (a - inner) // 2))
+    fg.save(f"{d}/ic_launcher_foreground.png")
+    bg = f"{d}/ic_launcher_background.png"
+    if os.path.exists(bg):
+        os.remove(bg)
 
 os.makedirs(f"{res}/mipmap-anydpi-v26", exist_ok=True)
 open(f"{res}/mipmap-anydpi-v26/ic_launcher.xml", "w").write(
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
-    '    <background android:drawable="@mipmap/ic_launcher_background" />\n'
+    '    <background android:drawable="@android:color/transparent" />\n'
     '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n'
-    '    <monochrome android:drawable="@mipmap/ic_launcher_foreground" />\n'
     '</adaptive-icon>\n')
 print("ok")
