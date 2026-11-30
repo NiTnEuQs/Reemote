@@ -60,6 +60,9 @@ fn versions() {
     assert_eq!(client::newer_release(j, "0.3.0"), None);
     assert_eq!(client::newer_release(&j.replace("0.3.0", "v0.10.1"), "0.9.9").map(|v| v.0), Some("0.10.1".into()));
     assert_eq!(client::newer_release(j, "1.0.0"), None);
+    let k = j.replace("0.3.0", "2026.11.30.1");
+    assert_eq!(client::newer_release(&k, "2026.11.30+0").map(|v| v.0), Some("2026.11.30.1".into()));
+    assert_eq!(client::newer_release(&k, "2026.11.30+1"), None);
 }
 
 /// Hôte de test : accepte N connexions, envoie une image, puis lit jusqu'à la déconnexion.

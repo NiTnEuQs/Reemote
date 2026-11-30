@@ -3,7 +3,7 @@
 # Usage : packaging/macos/make-dmg.sh <binaire> [version]
 set -euo pipefail
 BIN="$1"
-VERSION="${2:-0.2.0}"
+VERSION="${2:-2026.11.30.0}"
 OUT=dist
 APP="$OUT/Reemote.app"
 

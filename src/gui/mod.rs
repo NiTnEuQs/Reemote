@@ -315,7 +315,7 @@ impl App {
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     let update = self.update.lock().unwrap().clone();
                     ui.horizontal(|ui| {
-                        ui.label(theme::muted(format!("Version {}", env!("CARGO_PKG_VERSION"))).small());
+                        ui.label(theme::muted(format!("Version {}", env!("CARGO_PKG_VERSION").replace('+', "."))).small());
                         if let Some((version, page)) = update {
                             let btn = egui::Button::new(
                                 RichText::new(format!("⬇ Mettre à jour ({version})")).color(Color32::WHITE).small(),
