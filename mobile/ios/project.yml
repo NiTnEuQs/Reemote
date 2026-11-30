@@ -18,7 +18,7 @@ targets:
         PRODUCT_NAME: Reemote
         PRODUCT_BUNDLE_IDENTIFIER: fr.reemote.ios
         MARKETING_VERSION: "2026.11.30"
-        CURRENT_PROJECT_VERSION: "202611300"
+        CURRENT_PROJECT_VERSION: "202611301"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: Reemote/Bridging-Header.h
