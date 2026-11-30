@@ -27,9 +27,18 @@ struct Fb {
     version: u64,
 }
 
+/// Écrans de l'hôte : noms, écran actif et compteur de modifications.
+#[derive(Default)]
+struct Monitors {
+    names: Vec<String>,
+    active: usize,
+    version: u64,
+}
+
 pub struct Session {
     tx: Mutex<Sender>,
     fb: Arc<Mutex<Fb>>,
+    monitors: Arc<Mutex<Monitors>>,
     alive: Arc<AtomicBool>,
     copied: AtomicU64,
     pub install_salt: [u8; 16],
@@ -96,14 +105,19 @@ impl Session {
         let Connected { tx, mut rx, install_salt, key } = c;
         let fb = Arc::new(Mutex::new(Fb::default()));
         let alive = Arc::new(AtomicBool::new(true));
+        let monitors = Arc::new(Mutex::new(Monitors::default()));
         {
-            let (fb, alive) = (fb.clone(), alive.clone());
+            let (fb, alive, monitors) = (fb.clone(), alive.clone(), monitors.clone());
             thread::spawn(move || {
                 let _ = (|| -> anyhow::Result<()> {
                     loop {
                         let m = rx.recv()?;
                         if m.first() == Some(&proto::MSG_MONITORS) {
-                            continue; // liste des écrans : pas encore gérée sur mobile
+                            let (names, active) = proto::decode_monitors(&m)
+                                .ok_or_else(|| anyhow::anyhow!("liste d'écrans invalide"))?;
+                            let mut mo = monitors.lock().unwrap();
+                            *mo = Monitors { names, active, version: mo.version + 1 };
+                            continue;
                         }
                         if m.len() < 9 || m[0] != proto::MSG_FRAME {
                             anyhow::bail!("message d'image invalide");
@@ -129,7 +143,7 @@ impl Session {
                 alive.store(false, Ordering::SeqCst);
             });
         }
-        Session { tx: Mutex::new(tx), fb, alive, copied: AtomicU64::new(0), install_salt, key }
+        Session { tx: Mutex::new(tx), fb, monitors, alive, copied: AtomicU64::new(0), install_salt, key }
     }
 
     pub fn alive(&self) -> bool {
@@ -163,6 +177,17 @@ impl Session {
 
     fn send(&self, m: ClientMsg) -> bool {
         self.tx.lock().map(|mut t| t.send(&m.encode()).is_ok()).unwrap_or(false)
+    }
+
+    /// Écrans de l'hôte : compteur de modifications, écran actif, puis les noms
+    /// (une ligne chacun). Le compteur est 0 tant que l'hôte n'a rien envoyé.
+    pub fn monitors(&self) -> (u64, usize, Vec<String>) {
+        let m = self.monitors.lock().unwrap();
+        (m.version, m.active, m.names.clone())
+    }
+
+    pub fn select_monitor(&self, i: u8) -> bool {
+        self.send(ClientMsg::SelectMonitor(i))
     }
 
     pub fn mouse_move(&self, x: u32, y: u32) -> bool {

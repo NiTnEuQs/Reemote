@@ -22,6 +22,10 @@ void tc_credential(const TcSession *s, uint8_t *out48);
 int32_t tc_frame_size(const TcSession *s, int32_t *w, int32_t *h);
 int32_t tc_copy_frame(const TcSession *s, uint8_t *rgba, size_t len);
 
+// Écrans de l'hôte : écrit « version\nactif\nnom1\nnom2… » (version 0 = rien reçu).
+int32_t tc_monitors(const TcSession *s, char *buf, size_t len);
+int32_t tc_select_monitor(const TcSession *s, uint8_t index);
+
 int32_t tc_mouse_move(const TcSession *s, uint32_t x, uint32_t y);
 int32_t tc_mouse_button(const TcSession *s, uint8_t button, bool down);
 int32_t tc_click(const TcSession *s, uint8_t button);

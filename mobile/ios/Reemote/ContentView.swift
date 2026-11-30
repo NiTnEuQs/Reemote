@@ -435,6 +435,8 @@ struct RemoteScreen: View {
     @State private var keyboard = false
     @State private var showKeys = true
     @State private var closed = false
+    @State private var monitors: [String] = []
+    @State private var activeMonitor = 0
 
     private func close(_ lost: Bool) {
         guard !closed else { return }
@@ -452,6 +454,18 @@ struct RemoteScreen: View {
                     Circle().fill(Theme.success).frame(width: 9, height: 9)
                     Text(live.name).font(.headline).lineLimit(1)
                     Spacer()
+                    if monitors.count > 1 {
+                        Menu {
+                            ForEach(Array(monitors.enumerated()), id: \.offset) { i, name in
+                                Button {
+                                    activeMonitor = i
+                                    live.session.selectMonitor(i)
+                                } label: {
+                                    if i == activeMonitor { Label(name, systemImage: "checkmark") } else { Text(name) }
+                                }
+                            }
+                        } label: { Image(systemName: "display.2") }
+                    }
                     Button { showKeys.toggle() } label: { Image(systemName: showKeys ? "chevron.up" : "command") }
                     Button {
                         keyboard.toggle()
@@ -484,6 +498,17 @@ struct RemoteScreen: View {
             }
         }
         .background(Color.black)
+        .task {
+            // Liste des écrans envoyée par l'ordinateur (relue deux fois par seconde).
+            while !Task.isCancelled {
+                let m = live.session.monitors()
+                if m.version > 0 {
+                    monitors = m.names
+                    activeMonitor = m.active
+                }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
     }

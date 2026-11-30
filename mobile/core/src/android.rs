@@ -146,6 +146,24 @@ pub extern "system" fn Java_fr_reemote_mobile_Core_copyFrame<'l>(
     }
 }
 
+/// "version\nactif\nnom1\nnom2…" ; null si déconnecté.
+#[no_mangle]
+pub extern "system" fn Java_fr_reemote_mobile_Core_monitors<'l>(env: JNIEnv<'l>, _c: JClass<'l>, h: jlong) -> jstring {
+    let Some(s) = sess(h) else { return std::ptr::null_mut() };
+    let (version, active, names) = s.monitors();
+    let mut out = format!("{version}\n{active}");
+    for n in names {
+        out.push('\n');
+        out.push_str(&n.replace('\n', " "));
+    }
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_fr_reemote_mobile_Core_selectMonitor<'l>(_e: JNIEnv<'l>, _c: JClass<'l>, h: jlong, i: jint) -> jint {
+    sess(h).map_or(-1, |s| ok(s.select_monitor(i.clamp(0, 255) as u8)))
+}
+
 #[no_mangle]
 pub extern "system" fn Java_fr_reemote_mobile_Core_mouseMove<'l>(_e: JNIEnv<'l>, _c: JClass<'l>, h: jlong, x: jint, y: jint) -> jint {
     sess(h).map_or(-1, |s| ok(s.mouse_move(x.max(0) as u32, y.max(0) as u32)))

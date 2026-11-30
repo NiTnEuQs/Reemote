@@ -21,6 +21,10 @@ object Core {
     /** 1 = copiée, 0 = inchangée, -2 = mauvaise taille, -1 = déconnecté. */
     @JvmStatic external fun copyFrame(h: Long, buffer: ByteBuffer): Int
 
+    /** "version\nactif\nnom1\nnom2…" ; version 0 = liste pas encore reçue ; null = déconnecté. */
+    @JvmStatic external fun monitors(h: Long): String?
+    @JvmStatic external fun selectMonitor(h: Long, index: Int): Int
+
     @JvmStatic external fun mouseMove(h: Long, x: Int, y: Int): Int
     @JvmStatic external fun mouseButton(h: Long, button: Int, down: Boolean): Int
     @JvmStatic external fun click(h: Long, button: Int): Int

@@ -443,6 +443,21 @@ private fun RemoteScreen(handle: Long, name: String, onClose: (lost: Boolean) ->
     var keyboard by remember { mutableStateOf(false) }
     var remote by remember { mutableStateOf<RemoteView?>(null) }
     var showBars by remember { mutableStateOf(true) }
+    var monitors by remember { mutableStateOf<List<String>>(emptyList()) }
+    var activeMonitor by remember { mutableIntStateOf(0) }
+    var monitorMenu by remember { mutableStateOf(false) }
+
+    // Liste des écrans envoyée par l'ordinateur (relue deux fois par seconde).
+    LaunchedEffect(handle) {
+        while (true) {
+            val parts = Core.monitors(handle)?.split("\n")
+            if (parts != null && parts.size >= 2 && parts[0] != "0") {
+                monitors = parts.drop(2)
+                activeMonitor = parts[1].toIntOrNull() ?: 0
+            }
+            delay(500)
+        }
+    }
 
     BackHandler { onClose(false) }
 
@@ -472,6 +487,23 @@ private fun RemoteScreen(handle: Long, name: String, onClose: (lost: Boolean) ->
                 Box(Modifier.size(9.dp).clip(CircleShape).background(Success))
                 Spacer(Modifier.width(8.dp))
                 Text(name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
+                if (monitors.size > 1) {
+                    Box {
+                        TextButton(onClick = { monitorMenu = true }) { Text("🖥 Écran ${activeMonitor + 1}") }
+                        DropdownMenu(expanded = monitorMenu, onDismissRequest = { monitorMenu = false }) {
+                            monitors.forEachIndexed { i, n ->
+                                DropdownMenuItem(
+                                    text = { Text(if (i == activeMonitor) "✓ $n" else n) },
+                                    onClick = {
+                                        monitorMenu = false
+                                        activeMonitor = i
+                                        Core.selectMonitor(handle, i)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
                 TextButton(onClick = { showBars = !showBars }) { Text(if (showBars) "Masquer" else "Touches") }
                 TextButton(onClick = { keyboard = !keyboard; remote?.toggleKeyboard(keyboard) }) { Text("⌨ Clavier") }
                 Button(

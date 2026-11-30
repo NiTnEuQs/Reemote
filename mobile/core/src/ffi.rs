@@ -139,6 +139,25 @@ fn ok(b: bool) -> i32 {
     }
 }
 
+/// Écrit dans `buf` « version\nactif\nnom1\nnom2… » (voir `Session::monitors`). 0 = ok, -1 = erreur.
+#[no_mangle]
+pub unsafe extern "C" fn tc_monitors(s: *const Session, buf: *mut c_char, len: usize) -> i32 {
+    let Some(s) = session(s) else { return -1 };
+    let (version, active, names) = s.monitors();
+    let mut out = format!("{version}\n{active}");
+    for n in names {
+        out.push('\n');
+        out.push_str(&n.replace('\n', " "));
+    }
+    write_str(&out, buf, len);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tc_select_monitor(s: *const Session, index: u8) -> i32 {
+    session(s).map_or(-1, |s| ok(s.select_monitor(index)))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn tc_mouse_move(s: *const Session, x: u32, y: u32) -> i32 {
     session(s).map_or(-1, |s| ok(s.mouse_move(x, y)))
