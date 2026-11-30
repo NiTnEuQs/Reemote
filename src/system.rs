@@ -120,17 +120,27 @@ pub fn spawn_host() -> Result<()> {
     Ok(())
 }
 
+pub fn kill_pid(pid: u32) {
+    let pid = pid.to_string();
+    #[cfg(windows)]
+    let _ = hidden(Command::new("taskkill").args(["/PID", &pid, "/F"])).status();
+    #[cfg(not(windows))]
+    let _ = hidden(Command::new("kill").arg(&pid)).status();
+}
+
 pub fn stop_host() {
     let Ok(pid) = fs::read_to_string(pid_path()) else { return };
     let pid = pid.trim();
     if pid.is_empty() || !pid.chars().all(|c| c.is_ascii_digit()) {
         return;
     }
-    #[cfg(windows)]
-    let _ = hidden(Command::new("taskkill").args(["/PID", pid, "/F"])).status();
-    #[cfg(not(windows))]
-    let _ = hidden(Command::new("kill").arg(pid)).status();
+    kill_pid(pid.parse().unwrap_or(0));
     let _ = fs::remove_file(status_path());
+}
+
+/// Ouvre la fenêtre principale de Reemote (nouveau processus).
+pub fn open_gui() {
+    let _ = Command::new(exe()).spawn();
 }
 
 #[cfg(target_os = "macos")]

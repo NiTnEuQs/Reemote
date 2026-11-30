@@ -18,7 +18,7 @@ Wake-on-LAN. Windows et macOS (hôte + client), Android et iOS (clients). Dépô
 
 ## Architecture
 
-- Desktop (`src/`) : `main.rs` (sous-commandes : aucune = interface, `host`, `indicator <pair>`, `wake <MAC>`, `uninstall-cleanup`), `config.rs` (fichier texte `reglages.txt`), `crypto.rs`, `host.rs`, `client.rs`, `system.rs`, `frame.rs`, `proto.rs`, `wol.rs`, `gui/` (egui/eframe 0.31 : `mod.rs`, `theme.rs`, `remote.rs`, `indicator.rs`), `tests.rs`.
+- Desktop (`src/`) : `main.rs` (sous-commandes : aucune = interface, `host`, `indicator <pair>`, `wake <MAC>`, `uninstall-cleanup`), `config.rs` (fichier texte `reglages.txt`), `crypto.rs`, `host.rs`, `client.rs`, `system.rs`, `tray.rs` (icône barre des tâches / barre de menus de l'hôte, Windows et macOS), `frame.rs`, `proto.rs`, `wol.rs`, `gui/` (egui/eframe 0.31 : `mod.rs`, `theme.rs`, `remote.rs`, `indicator.rs`), `tests.rs`.
 - `mobile/core` : cœur Rust partagé (staticlib + cdylib + rlib). Réutilise `client, config, crypto, frame, proto, wol` du bureau via `#[path]`. `ffi.rs` + `include/reemote_core.h` pour iOS, `android.rs` (JNI, classe `fr.reemote.mobile.Core`) pour Android.
 - `mobile/android` : Kotlin / Jetpack Compose, minSdk 26.
 - `mobile/ios` : SwiftUI + UIKit, projet généré par XcodeGen (`project.yml`), iOS 16+.
@@ -29,6 +29,7 @@ Wake-on-LAN. Windows et macOS (hôte + client), Android et iOS (clients). Dépô
 
 - Client → hôte : `TLC2` + nonce(16). Hôte → client : sel d'installation + sel de session + nonce hôte. Vérificateur = Argon2id(mot de passe, sel d'installation) ; clés de session dérivées par sens ; messages = longueur u32 + ChaCha20-Poly1305.
 - Sondage de présence : `PING`+16 octets → `PONG`+octet « occupé ». Les anciens hôtes ferment la connexion : traités comme « allumé ».
+- Écrans : l'hôte envoie `MSG_MONITORS` (liste + écran actif) ; le client répond `SelectMonitor(i)`. Les mobiles ignorent ce message.
 - Une seule session à la fois (marqueur BUSY de 48 octets sinon).
 - L'hôte ne stocke que le vérificateur. Le client mémorise (sel, clé) après une connexion réussie seulement.
 - Écran : tuiles 64×64 différentielles, LZ4. Cmd et Ctrl sont échangés entre mac et non-mac.

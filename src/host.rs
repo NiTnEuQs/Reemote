@@ -7,7 +7,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -50,6 +50,36 @@ pub fn run() -> Result<()> {
     let listener = TcpListener::bind(("0.0.0.0", cfg.port)).map_err(|e| anyhow!("port {} indisponible : {e}", cfg.port))?;
     log(&format!("Hôte démarré, en écoute sur le port {}", cfg.port));
 
+    // Windows/macOS : le serveur tourne dans un fil, et le fil principal affiche l'icône de
+    // la barre des tâches / barre de menus (qui permet d'ouvrir l'interface ou de tout arrêter).
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        thread::spawn(move || serve(listener));
+        return crate::tray::run();
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        serve(listener);
+        Ok(())
+    }
+}
+
+/// Arrête complètement Reemote : coupe la session en cours et quitte l'hôte.
+pub fn quit() -> ! {
+    let pid = INDICATOR_PID.load(Ordering::SeqCst);
+    if pid != 0 {
+        system::kill_pid(pid);
+    }
+    let _ = fs::remove_file(system::status_path());
+    log("Hôte arrêté depuis la barre système");
+    std::process::exit(0);
+}
+
+/// Processus de la fenêtre d'avertissement en cours (0 = aucun), pour pouvoir la fermer en quittant.
+static INDICATOR_PID: AtomicU32 = AtomicU32::new(0);
+
+fn serve(listener: TcpListener) {
+
     // Chaque connexion est traitée à part : les sondes de présence répondent tout de suite,
     // même pendant une session. Une seule session à la fois.
     let busy = Arc::new(AtomicBool::new(false));
@@ -64,7 +94,6 @@ pub fn run() -> Result<()> {
         let busy = busy.clone();
         thread::spawn(move || handle(stream, &busy));
     }
-    Ok(())
 }
 
 /// Remet l'hôte à « libre » quand la session se termine, quoi qu'il arrive.
@@ -108,6 +137,13 @@ fn handle(stream: TcpStream, busy: &AtomicBool) {
 struct Dims {
     w: AtomicU32,
     h: AtomicU32,
+    /// Position et taille (en coordonnées système) de l'écran partagé.
+    ox: AtomicI32,
+    oy: AtomicI32,
+    lw: AtomicU32,
+    lh: AtomicU32,
+    /// Écran demandé par le client.
+    selected: AtomicUsize,
 }
 
 fn session(stream: TcpStream, cn: [u8; 16], cfg: &Config, verifier: &[u8; 32], peer: &str) -> Result<()> {
@@ -117,10 +153,19 @@ fn session(stream: TcpStream, cn: [u8; 16], cfg: &Config, verifier: &[u8; 32], p
 
     // Fenêtre visible sur cet ordinateur pendant toute la session.
     let mut indicator: Option<Child> = Command::new(system::exe()).arg("indicator").arg(peer).spawn().ok();
+    INDICATOR_PID.store(indicator.as_ref().map_or(0, |c| c.id()), Ordering::SeqCst);
 
     // Cmd (Mac) ↔ Ctrl (Windows) : Cmd+C sur le Mac fait Ctrl+C sur le PC, et inversement.
     let swap_cmd_ctrl = (client_os == proto::OS_MACOS) != cfg!(target_os = "macos");
-    let dims = Arc::new(Dims { w: AtomicU32::new(0), h: AtomicU32::new(0) });
+    let dims = Arc::new(Dims {
+        w: AtomicU32::new(0),
+        h: AtomicU32::new(0),
+        ox: AtomicI32::new(0),
+        oy: AtomicI32::new(0),
+        lw: AtomicU32::new(0),
+        lh: AtomicU32::new(0),
+        selected: AtomicUsize::new(usize::MAX),
+    });
     let running = Arc::new(AtomicBool::new(true));
 
     let input = {
@@ -141,6 +186,7 @@ fn session(stream: TcpStream, cn: [u8; 16], cfg: &Config, verifier: &[u8; 32], p
     });
     running.store(false, Ordering::SeqCst);
     tx.shutdown();
+    INDICATOR_PID.store(0, Ordering::SeqCst);
     if let Some(mut c) = indicator.take() {
         let _ = c.kill();
         let _ = c.wait();
@@ -166,9 +212,22 @@ fn capture_loop(
     running: &AtomicBool,
     should_stop: &mut dyn FnMut() -> bool,
 ) -> Result<()> {
-    let monitors = Monitor::all().map_err(|e| anyhow!("liste des écrans : {e}"))?;
-    let idx = monitors.iter().position(|m| m.is_primary().unwrap_or(false)).unwrap_or(0);
-    let monitor = monitors.into_iter().nth(idx).ok_or_else(|| anyhow!("aucun écran détecté"))?;
+    let mut monitors = Monitor::all().map_err(|e| anyhow!("liste des écrans : {e}"))?;
+    if monitors.is_empty() {
+        bail!("aucun écran détecté");
+    }
+    // Écran principal d'abord : c'est celui partagé par défaut.
+    monitors.sort_by_key(|m| !m.is_primary().unwrap_or(false));
+    let names: Vec<String> = monitors
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let (w, h) = (m.width().unwrap_or(0), m.height().unwrap_or(0));
+            let main = if m.is_primary().unwrap_or(false) { " (principal)" } else { "" };
+            format!("Écran {}{main} · {w}×{h}", i + 1)
+        })
+        .collect();
+    let mut current = usize::MAX;
 
     let period = Duration::from_secs_f64(1.0 / cfg.fps.clamp(1, 60) as f64);
     let scale = cfg.scale.clamp(1, 4) as usize;
@@ -178,7 +237,23 @@ fn capture_loop(
 
     while running.load(Ordering::SeqCst) && !should_stop() {
         let t0 = Instant::now();
-        let img = monitor.capture_image().map_err(|e| anyhow!("capture d'écran : {e}"))?;
+        let wanted = match dims.selected.load(Ordering::SeqCst) {
+            i if i < monitors.len() => i,
+            _ => 0,
+        };
+        if wanted != current {
+            current = wanted;
+            let m = &monitors[current];
+            dims.ox.store(m.x().unwrap_or(0), Ordering::SeqCst);
+            dims.oy.store(m.y().unwrap_or(0), Ordering::SeqCst);
+            dims.lw.store(m.width().unwrap_or(0), Ordering::SeqCst);
+            dims.lh.store(m.height().unwrap_or(0), Ordering::SeqCst);
+            tx.send(&proto::encode_monitors(&names, current))?;
+            // Image complète : la taille peut avoir changé.
+            pw = 0;
+            ph = 0;
+        }
+        let img = monitors[current].capture_image().map_err(|e| anyhow!("capture d'écran : {e}"))?;
         let (w, h) = frame::rgba_to_px(img.as_raw(), img.width() as usize, img.height() as usize, scale, &mut cur);
         drop(img);
 
@@ -253,8 +328,6 @@ fn enigo_key(k: KeyRef) -> Option<Key> {
 
 fn input_loop(rx: &mut Receiver, dims: &Dims, swap_cmd_ctrl: bool) -> Result<()> {
     let mut enigo = Enigo::new(&Settings::default()).map_err(ie)?;
-    let mut display = enigo.main_display().map_err(ie)?;
-    let mut last_dims = (0u32, 0u32);
     let mut held: Vec<Button> = Vec::new();
 
     let result = (|| -> Result<()> {
@@ -267,14 +340,12 @@ fn input_loop(rx: &mut Receiver, dims: &Dims, swap_cmd_ctrl: bool) -> Result<()>
                     if fw == 0 || fh == 0 {
                         continue;
                     }
-                    if (fw, fh) != last_dims {
-                        // La résolution a pu changer : on relit la taille de l'écran.
-                        display = enigo.main_display().map_err(ie)?;
-                        last_dims = (fw, fh);
-                    }
-                    // Coordonnées de l'image → coordonnées système (gère Retina / mise à l'échelle).
-                    let dx = ((x as f64 + 0.5) * display.0 as f64 / fw as f64) as i32;
-                    let dy = ((y as f64 + 0.5) * display.1 as f64 / fh as f64) as i32;
+                    let (lw, lh) = (dims.lw.load(Ordering::SeqCst), dims.lh.load(Ordering::SeqCst));
+                    let (lw, lh) = if lw == 0 || lh == 0 { enigo.main_display().map_err(ie).map(|d| (d.0 as u32, d.1 as u32))? } else { (lw, lh) };
+                    // Coordonnées de l'image → coordonnées système de l'écran partagé
+                    // (gère Retina / mise à l'échelle et les écrans placés ailleurs que sur le principal).
+                    let dx = dims.ox.load(Ordering::SeqCst) + ((x as f64 + 0.5) * lw as f64 / fw as f64) as i32;
+                    let dy = dims.oy.load(Ordering::SeqCst) + ((y as f64 + 0.5) * lh as f64 / fh as f64) as i32;
                     enigo.move_mouse(dx, dy, Coordinate::Abs).map_err(ie)?;
                 }
                 ClientMsg::MouseButton { button, down } => {
@@ -291,6 +362,7 @@ fn input_loop(rx: &mut Receiver, dims: &Dims, swap_cmd_ctrl: bool) -> Result<()>
                         held.retain(|h| *h != b);
                     }
                 }
+                ClientMsg::SelectMonitor(i) => dims.selected.store(i as usize, Ordering::SeqCst),
                 ClientMsg::Scroll { dy } => enigo.scroll(dy, Axis::Vertical).map_err(ie)?,
                 ClientMsg::Text(s) => enigo.text(&s).map_err(ie)?,
                 ClientMsg::Combo { mut mods, key } => {

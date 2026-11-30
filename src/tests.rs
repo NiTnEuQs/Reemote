@@ -12,6 +12,7 @@ fn proto_roundtrip() {
         ClientMsg::Combo { mods: MOD_CTRL | MOD_SHIFT, key: KeyRef::Char('t') },
         ClientMsg::Combo { mods: 0, key: KeyRef::Special(Special::F(12)) },
         ClientMsg::Combo { mods: MOD_SHIFT, key: KeyRef::Special(Special::Left) },
+        ClientMsg::SelectMonitor(2),
     ];
     for m in msgs {
         assert_eq!(ClientMsg::decode(&m.encode()).unwrap(), m);
@@ -77,4 +78,12 @@ fn config_roundtrip() {
     assert_eq!(back.machines[0].name, "PC du bureau");
     assert_eq!(back.machines[0].saved_key, Some(([1; 16], [2; 32])));
     assert_eq!(back.machines[1], c.machines[1]);
+}
+
+#[test]
+fn monitors_roundtrip() {
+    let names = vec!["Écran 1 (principal) · 1920×1080".to_string(), "Écran 2".to_string()];
+    let m = encode_monitors(&names, 1);
+    assert_eq!(decode_monitors(&m), Some((names, 1)));
+    assert!(decode_monitors(&[MSG_MONITORS, 3, 0, 5]).is_none());
 }

@@ -102,6 +102,9 @@ impl Session {
                 let _ = (|| -> anyhow::Result<()> {
                     loop {
                         let m = rx.recv()?;
+                        if m.first() == Some(&proto::MSG_MONITORS) {
+                            continue; // liste des écrans : pas encore gérée sur mobile
+                        }
                         if m.len() < 9 || m[0] != proto::MSG_FRAME {
                             anyhow::bail!("message d'image invalide");
                         }

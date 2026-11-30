@@ -4,6 +4,33 @@
 //! Client → hôte : `ClientMsg`.
 
 pub const MSG_FRAME: u8 = 1;
+/// Hôte → client : nombre d'écrans u8, écran actif u8, puis pour chaque écran
+/// un nom (longueur u8 + UTF-8).
+pub const MSG_MONITORS: u8 = 2;
+
+pub fn encode_monitors(names: &[String], active: usize) -> Vec<u8> {
+    let mut o = vec![MSG_MONITORS, names.len().min(255) as u8, active.min(255) as u8];
+    for n in names.iter().take(255) {
+        let b = n.as_bytes();
+        let len = b.len().min(255);
+        o.push(len as u8);
+        o.extend_from_slice(&b[..len]);
+    }
+    o
+}
+
+pub fn decode_monitors(m: &[u8]) -> Option<(Vec<String>, usize)> {
+    let (&count, &active) = (m.get(1)?, m.get(2)?);
+    let mut pos = 3;
+    let mut names = Vec::new();
+    for _ in 0..count {
+        let len = *m.get(pos)? as usize;
+        let s = m.get(pos + 1..pos + 1 + len)?;
+        names.push(String::from_utf8_lossy(s).into_owned());
+        pos += 1 + len;
+    }
+    Some((names, active as usize))
+}
 
 pub const OS_WINDOWS: u8 = 0;
 pub const OS_MACOS: u8 = 1;
@@ -105,6 +132,8 @@ pub enum ClientMsg {
     Text(String),
     /// Raccourci : modificateurs maintenus + une touche
     Combo { mods: u8, key: KeyRef },
+    /// Choisit l'écran à partager (position dans la liste envoyée par l'hôte).
+    SelectMonitor(u8),
 }
 
 fn rd_u32(b: &[u8], pos: &mut usize) -> Result<u32, String> {
@@ -148,6 +177,7 @@ impl ClientMsg {
                 o.push(tag);
                 o.extend_from_slice(&v.to_le_bytes());
             }
+            ClientMsg::SelectMonitor(i) => o.extend_from_slice(&[15, *i]),
         }
         o
     }
@@ -171,6 +201,7 @@ impl ClientMsg {
                 };
                 ClientMsg::Combo { mods, key }
             }
+            15 => ClientMsg::SelectMonitor(rd_u8(b, &mut p)?),
             _ => return Err(format!("type de message inconnu : {kind}")),
         })
     }
