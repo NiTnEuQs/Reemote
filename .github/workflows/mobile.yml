@@ -1,11 +1,13 @@
 name: apps-mobiles
 
 # Produit Reemote.apk (Android) et Reemote.ipa (iOS, non signée)
-# à chaque push, et les attache à une release quand on pousse un tag « v… ».
+# à chaque push, et les attache à chaque release publiée sur GitHub.
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
+  # Publier une release sur GitHub compile et y joint automatiquement les fichiers.
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -51,8 +53,9 @@ jobs:
           name: Reemote-Android
           path: dist/Reemote.apk
       - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'release'
         with:
+          overwrite_files: true
           files: dist/Reemote.apk
 
   ios:
@@ -83,6 +86,7 @@ jobs:
           name: Reemote-iOS
           path: dist/Reemote.ipa
       - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'release'
         with:
+          overwrite_files: true
           files: dist/Reemote.ipa

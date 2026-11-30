@@ -128,7 +128,7 @@ juste après le réveil.
 
 Poussez le projet sur GitHub. Le workflow `.github/workflows/build.yml` produit
 `Reemote-Setup.exe` et `Reemote.dmg` (universel Intel + Apple Silicon) dans l'onglet
-**Actions**. Un tag `v0.2.0` les publie aussi dans une **Release**.
+**Actions**. Publier une **Release** sur GitHub (Releases → Draft a new release) les compile et les y joint automatiquement.
 
 ### À la main
 
