@@ -1,0 +1,47 @@
+# Reemote : mémoire du projet
+
+Application Rust légère de prise de contrôle à distance (écran, souris, clavier) et de réveil
+Wake-on-LAN. Windows et macOS (hôte + client), Android et iOS (clients). Dépôt : NiTnEuQs/Reemote (public).
+
+## Règles de travail (à respecter toujours)
+
+- **Langue** : tout le texte visible (interface, messages, erreurs, README) est en français. Je réponds en français.
+- **Pas de compilation automatique** après une modification pour la tester. Compiler et lancer les tests seulement avant une nouvelle version.
+- **Pas de nouvelle version sans demande explicite.** Quand on la demande : monter les numéros de version, pousser sur `main`, puis l'utilisateur publie la release sur GitHub (la session ne peut ni créer de release ni pousser de tag, erreur 403). La CI joint alors les 4 fichiers.
+- Numéros de version à garder synchronisés : `Cargo.toml`, `mobile/core/Cargo.toml`, `mobile/android/app/build.gradle.kts` (versionName + versionCode), `mobile/ios/project.yml` (MARKETING_VERSION + CURRENT_PROJECT_VERSION).
+- Pousser : `git -c push.negotiate=true push -q origin main`.
+- Terminer les messages de commit par les lignes `Co-Authored-By` et `Claude-Session` fournies par le système.
+- README : version grand public uniquement (pas de section développeur), avec l'avertissement sur l'usage de l'IA.
+
+## Architecture
+
+- Desktop (`src/`) : `main.rs` (sous-commandes : aucune = interface, `host`, `indicator <pair>`, `wake <MAC>`, `uninstall-cleanup`), `config.rs` (fichier texte `reglages.txt`), `crypto.rs`, `host.rs`, `client.rs`, `system.rs`, `frame.rs`, `proto.rs`, `wol.rs`, `gui/` (egui/eframe 0.31 : `mod.rs`, `theme.rs`, `remote.rs`, `indicator.rs`), `tests.rs`.
+- `mobile/core` : cœur Rust partagé (staticlib + cdylib + rlib). Réutilise `client, config, crypto, frame, proto, wol` du bureau via `#[path]`. `ffi.rs` + `include/reemote_core.h` pour iOS, `android.rs` (JNI, classe `fr.reemote.mobile.Core`) pour Android.
+- `mobile/android` : Kotlin / Jetpack Compose, minSdk 26.
+- `mobile/ios` : SwiftUI + UIKit, projet généré par XcodeGen (`project.yml`), iOS 16+.
+- `packaging/` : Inno Setup (Windows), `make-dmg.sh` + `Info.plist` (macOS), scripts d'icônes Python (Pillow).
+- CI : `.github/workflows/build.yml` (Windows + macOS universel) et `mobile.yml` (Android + iOS non signé). Déclenchés sur push, `release: published` et manuellement ; ils joignent les fichiers à la release.
+
+## Protocole (résumé)
+
+- Client → hôte : `TLC2` + nonce(16). Hôte → client : sel d'installation + sel de session + nonce hôte. Vérificateur = Argon2id(mot de passe, sel d'installation) ; clés de session dérivées par sens ; messages = longueur u32 + ChaCha20-Poly1305.
+- Sondage de présence : `PING`+16 octets → `PONG`+octet « occupé ». Les anciens hôtes ferment la connexion : traités comme « allumé ».
+- Une seule session à la fois (marqueur BUSY de 48 octets sinon).
+- L'hôte ne stocke que le vérificateur. Le client mémorise (sel, clé) après une connexion réussie seulement.
+- Écran : tuiles 64×64 différentielles, LZ4. Cmd et Ctrl sont échangés entre mac et non-mac.
+- Le port (7878 par défaut) ne doit jamais être exposé sur Internet ; passer par un VPN.
+
+## Mises à jour
+
+Comparaison avec `https://api.github.com/repos/NiTnEuQs/Reemote/releases/latest` (`tag_name`, `html_url`). Bureau : toutes les 6 h, via `curl`. Android : télécharge l'APK. iOS : ouvre la page de la release.
+
+## Environnement de la session
+
+- Pas de réseau pour cargo, pip, npm : impossible de compiler les dépendances réelles ici. Les tests ont été faits avec des caisses de remplacement écrites à la main (`/tmp/t2`, `/tmp/t3`) ; la vraie validation se fait par la CI.
+- `gh api` en REST seulement (pas de GraphQL).
+- Les builds ne sont pas signés : avertissements SmartScreen et Gatekeeper ; l'installation iOS par sideloading expire au bout de 7 jours.
+- AltStore PAL (UE, iOS 17.4+) : sans limite de 7 jours, mais exige une app notarisée par Apple et publiée dans une source PAL (compte développeur). Pas encore en place ; mentionné dans le README comme option future.
+
+## Limites connues
+
+Seul l'écran principal est partagé. Pas de presse-papiers, de transfert de fichiers ni de son. Ctrl+Alt+Suppr impossible. Un ordinateur sur l'écran de connexion apparaît « éteint » (Reemote ne répond pas). Rien n'a encore été testé sur de vrais appareils.

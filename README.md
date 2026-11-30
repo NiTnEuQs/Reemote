@@ -67,14 +67,19 @@ flèches, Suppr et Entrée. Ctrl, Alt et Maj restent « collés » pour la touch
 
 ### Installer sur iPhone
 
-Apple n'autorise pas l'installation directe d'un fichier sur iPhone. Trois possibilités :
+Apple n'autorise pas l'installation directe d'un fichier sur iPhone. Quatre possibilités :
 
 1. **Gratuit** : avec [Sideloadly](https://sideloadly.io) ou [AltStore](https://altstore.io)
    sur votre ordinateur, installez `Reemote.ipa` avec votre identifiant Apple.
    L'app doit être réinstallée tous les 7 jours (limite d'Apple pour les comptes gratuits).
 2. **Gratuit, avec un Mac** : ouvrez le projet dans Xcode (voir plus bas), branchez l'iPhone, puis
    cliquez sur ▶. Même limite de 7 jours.
-3. **Compte Apple Developer (99 €/an)** : distribution par **TestFlight**, ou publication sur l'App
+3. **Dans l'Union européenne : AltStore PAL** (iOS 17.4 ou plus récent). Cette boutique alternative,
+   autorisée par la réglementation européenne, installe les apps sans la limite de 7 jours. Pour que
+   Reemote y figure, l'app doit être validée (« notarisée ») par Apple et publiée dans une source
+   AltStore PAL, ce qui demande un compte Apple Developer. Ce n'est pas encore le cas : en attendant,
+   utilisez l'une des autres solutions.
+4. **Compte Apple Developer (99 €/an)** : distribution par **TestFlight**, ou publication sur l'App
    Store. Pas de limite de durée, installation en un clic.
 
 **Allumer un ordinateur depuis l'iPhone** : iOS bloque les envois « en diffusion » nécessaires au
