@@ -12,7 +12,6 @@ ordinateurs depuis votre téléphone.
 |---|---|---|
 | Windows 10/11 | `Reemote-Setup.exe` | Double-cliquez, puis suivez l'assistant. Le pare-feu est réglé automatiquement. |
 | macOS 11+ (Intel et Apple Silicon) | `Reemote.dmg` | Double-cliquez, puis glissez **Reemote** dans **Applications**. |
-
 | Android 8+ | `Reemote.apk` | Ouvrez le fichier sur le téléphone, autorisez « installer des applis inconnues » si demandé, puis **Installer**. |
 | iPhone / iPad (iOS 16+) | `Reemote.ipa` | Voir « Installer sur iPhone » ci-dessous. |
 
