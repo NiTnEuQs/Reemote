@@ -1,10 +1,8 @@
 name: installateurs
 
 # Produit Reemote-Setup.exe (Windows) et Reemote.dmg (macOS universel)
-# à chaque push, et les attache à chaque release publiée sur GitHub.
+# uniquement à la publication d'une release GitHub (ou manuellement), et les y attache.
 on:
-  push:
-    branches: ["**"]
   # Publier une release sur GitHub compile et y joint automatiquement les fichiers.
   release:
     types: [published]
