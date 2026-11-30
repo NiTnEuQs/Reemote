@@ -174,12 +174,13 @@ pub fn newer_release(json: &str, current: &str) -> Option<(String, String)> {
     (parse_version(&tag)? > parse_version(current)?).then(|| (tag.trim_start_matches('v').to_string(), url))
 }
 
-pub fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
+pub fn parse_version(s: &str) -> Option<(u32, u32, u32, u32)> {
     let mut it = s.trim().trim_start_matches(['v', 'V']).split(['.', '-', '+']).map(|p| p.parse::<u32>());
     let major = it.next()?.ok()?;
     let minor = it.next().and_then(Result::ok).unwrap_or(0);
     let patch = it.next().and_then(Result::ok).unwrap_or(0);
-    Some((major, minor, patch))
+    let revision = it.next().and_then(Result::ok).unwrap_or(0);
+    Some((major, minor, patch, revision))
 }
 
 pub const RELEASES_API: &str = "https://api.github.com/repos/NiTnEuQs/Reemote/releases/latest";

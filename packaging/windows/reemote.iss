@@ -1,9 +1,9 @@
 ﻿; Installateur Windows (Inno Setup 6) — produit dist\Reemote-Setup.exe
-; Compilation : ISCC.exe /DAppVersion=0.2.0 packaging\windows\reemote.iss
+; Compilation : ISCC.exe /DAppVersion=2026.11.30.0 packaging\windows\reemote.iss
 
 #define AppName "Reemote"
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "2026.11.30.0"
 #endif
 
 [Setup]
