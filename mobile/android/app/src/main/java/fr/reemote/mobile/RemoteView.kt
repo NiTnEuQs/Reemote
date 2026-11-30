@@ -13,6 +13,7 @@ import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
@@ -200,6 +201,14 @@ class RemoteView(
             return true
         }
 
+        // Le 2e appui d'un double-tap n'appelle plus onSingleTapUp : sans ceci, il était perdu.
+        override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_UP && !two && !dragging) {
+                Core.click(handle, 0)
+            }
+            return true
+        }
+
         override fun onLongPress(e: MotionEvent) {
             if (!two) {
                 dragging = true
@@ -208,6 +217,11 @@ class RemoteView(
             }
         }
     })
+
+    private var moved = false
+    private var downX = 0f
+    private var downY = 0f
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     private fun span(e: MotionEvent) = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
     private fun focusY(e: MotionEvent) = (e.getY(0) + e.getY(1)) / 2
@@ -218,6 +232,8 @@ class RemoteView(
             MotionEvent.ACTION_DOWN -> {
                 two = false
                 dragging = false
+                moved = false
+                downX = e.x; downY = e.y
                 lastX = e.x; lastY = e.y
             }
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) {
@@ -253,6 +269,8 @@ class RemoteView(
                     lastSpan = sp
                     lastFocusY = fy
                 } else if (!two && e.pointerCount == 1) {
+                    if (!moved && hypot(e.x - downX, e.y - downY) < touchSlop) return gestures.onTouchEvent(e).let { true }
+                    moved = true
                     moveCursorBy(e.x - lastX, e.y - lastY)
                     lastX = e.x; lastY = e.y
                 }
