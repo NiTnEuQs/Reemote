@@ -135,6 +135,11 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
+/// Icône brute (RGBA 64×64) pour la barre système.
+pub fn icon_rgba() -> Vec<u8> {
+    include_bytes!("../../assets/icon-64.rgba").to_vec()
+}
+
 pub fn icon() -> egui::IconData {
     egui::IconData { rgba: include_bytes!("../../assets/icon-64.rgba").to_vec(), width: 64, height: 64 }
 }

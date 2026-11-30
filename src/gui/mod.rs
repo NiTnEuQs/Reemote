@@ -2,7 +2,7 @@
 
 pub mod indicator;
 mod remote;
-mod theme;
+pub mod theme;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};

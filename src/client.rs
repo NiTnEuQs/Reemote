@@ -86,6 +86,8 @@ pub fn connect(
 
 pub enum Update {
     Resize(usize, usize),
+    /// Liste des écrans de l'hôte et écran actuellement partagé.
+    Monitors(Vec<String>, usize),
     Rect { x: usize, y: usize, w: usize, h: usize, rgba: Vec<u8> },
 }
 
@@ -99,6 +101,12 @@ pub fn spawn_receiver(mut rx: Receiver, out: mpsc::Sender<Update>, repaint: impl
         let r = (|| -> Result<()> {
             loop {
                 let m = rx.recv()?;
+                if m.first() == Some(&proto::MSG_MONITORS) {
+                    let (names, active) = proto::decode_monitors(&m).ok_or_else(|| anyhow!("liste d'écrans invalide"))?;
+                    out.send(Update::Monitors(names, active)).map_err(|_| anyhow!("interface fermée"))?;
+                    repaint();
+                    continue;
+                }
                 if m.len() < 9 || m[0] != proto::MSG_FRAME {
                     bail!("message d'image invalide");
                 }

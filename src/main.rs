@@ -9,6 +9,8 @@ mod gui;
 mod host;
 mod proto;
 mod system;
+#[cfg(any(windows, target_os = "macos"))]
+mod tray;
 mod wol;
 
 #[cfg(test)]

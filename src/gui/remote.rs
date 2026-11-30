@@ -22,6 +22,8 @@ pub struct RemoteSession {
     alive: Arc<AtomicBool>,
     tex: Option<TextureHandle>,
     size: [usize; 2],
+    monitors: Vec<String>,
+    active_monitor: usize,
     view: Option<Rect>,
     last_pos: Option<(u32, u32)>,
     buttons: [bool; 3],
@@ -44,6 +46,8 @@ impl RemoteSession {
             alive,
             tex: None,
             size: [0, 0],
+            monitors: Vec::new(),
+            active_monitor: 0,
             view: None,
             last_pos: None,
             buttons: [false; 3],
@@ -68,6 +72,10 @@ impl RemoteSession {
                     let blank = ColorImage::from_rgba_unmultiplied([w, h], &vec![0u8; w * h * 4]);
                     self.tex = Some(ctx.load_texture("ecran-distant", blank, TextureOptions::LINEAR));
                 }
+                Update::Monitors(names, active) => {
+                    self.monitors = names;
+                    self.active_monitor = active;
+                }
                 Update::Rect { x, y, w, h, rgba } => {
                     if let Some(t) = &mut self.tex {
                         t.set_partial([x, y], ColorImage::from_rgba_unmultiplied([w, h], &rgba), TextureOptions::LINEAR);
@@ -84,6 +92,7 @@ impl RemoteSession {
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
 
         let mut keep = true;
+        let mut switch: Option<u8> = None;
         if !self.alive.load(Ordering::SeqCst) {
             self.lost = true;
             return false;
@@ -100,6 +109,22 @@ impl RemoteSession {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if theme::danger(ui, "Déconnecter").clicked() {
                             keep = false;
+                        }
+                        if self.monitors.len() > 1 {
+                            let mut chosen = None;
+                            egui::ComboBox::from_id_salt("ecran-distant")
+                                .selected_text(self.monitors.get(self.active_monitor).cloned().unwrap_or_default())
+                                .show_ui(ui, |ui| {
+                                    for (i, n) in self.monitors.iter().enumerate() {
+                                        if ui.selectable_label(i == self.active_monitor, n).clicked() {
+                                            chosen = Some(i);
+                                        }
+                                    }
+                                });
+                            if let Some(i) = chosen {
+                                self.active_monitor = i;
+                                switch = Some(i as u8);
+                            }
                         }
                         let label = if fullscreen { "Quitter le plein écran" } else { "Plein écran" };
                         if theme::secondary(ui, label).clicked() {
@@ -123,6 +148,12 @@ impl RemoteSession {
             self.view = Some(rect);
         });
 
+        if let Some(i) = switch {
+            if self.send(ClientMsg::SelectMonitor(i)).is_err() {
+                self.lost = true;
+                return false;
+            }
+        }
         if let Some(rect) = self.view {
             if self.forward_input(ctx, rect).is_err() {
                 self.lost = true;
