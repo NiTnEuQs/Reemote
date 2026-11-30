@@ -23,6 +23,10 @@ struct ContentView: View {
     @State private var status = ""
     @State private var live: LiveSession?
     @State private var toast: String?
+    /// Mot de passe déjà tapé, réutilisé tant que l'app est ouverte : la clé ne peut être
+    /// mémorisée qu'après une connexion réussie.
+    @State private var typed: (id: UUID, password: String, remember: Bool)?
+    @State private var failure: (title: String, message: String)?
 
     private let ticker = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
 
@@ -70,7 +74,10 @@ struct ContentView: View {
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible) {
             Button("Supprimer", role: .destructive) {
-                if let d = deleting { store.remove(d) }
+                if let d = deleting {
+                    store.remove(d)
+                    if typed?.id == d.id { typed = nil }
+                }
                 deleting = nil
             }
         }
@@ -90,6 +97,13 @@ struct ContentView: View {
                 live = nil
                 show(lost ? "La connexion a été perdue." : "Déconnecté.")
             }
+        }
+        .alert(failure?.title ?? "", isPresented: Binding(
+            get: { failure != nil }, set: { if !$0 { failure = nil } }
+        )) {
+            Button("OK", role: .cancel) { failure = nil }
+        } message: {
+            Text((failure?.message ?? "") + "\n\nVérifiez que l'accès à distance est activé sur l'ordinateur, que l'iPhone est sur le même réseau Wi-Fi et que Reemote a accès au réseau local (Réglages → Confidentialité → Réseau local).")
         }
         .onReceive(ticker) { _ in if connecting != nil { status = Core.status() } }
     }
@@ -150,6 +164,8 @@ struct ContentView: View {
     private func connectClicked(_ m: Machine, wake: Bool) {
         if store.saved(for: m.id) != nil {
             connect(m, wake: wake, password: nil, remember: true)
+        } else if let t = typed, t.id == m.id {
+            connect(m, wake: wake, password: t.password, remember: t.remember)
         } else {
             asking = PasswordAsk(machine: m, wake: wake)
         }
@@ -168,13 +184,16 @@ struct ContentView: View {
                 connecting = nil
                 switch r {
                 case .ok(let s):
+                    typed = nil
                     store.setSaved(remember ? s.credential : nil, for: m.id)
                     live = LiveSession(session: s, name: m.name)
                 case .authFailed:
+                    typed = nil
                     store.setSaved(nil, for: m.id)
                     asking = PasswordAsk(machine: m, wake: wake, error: "Mot de passe incorrect.")
                 case .failure(let e):
-                    show(e)
+                    if let password { typed = (m.id, password, remember) }
+                    failure = ("Connexion à « \(m.name) » impossible", e)
                 }
             }
         }

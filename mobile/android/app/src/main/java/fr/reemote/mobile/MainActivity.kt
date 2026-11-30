@@ -64,6 +64,10 @@ private fun App(store: Store) {
     var deleting by remember { mutableStateOf<Machine?>(null) }
     var asking by remember { mutableStateOf<PasswordAsk?>(null) }
     var connecting by remember { mutableStateOf<Connecting?>(null) }
+    // Mot de passe déjà tapé (id de l'ordinateur, mot de passe, se souvenir) : réutilisé tant que
+    // l'app est ouverte, car la clé ne peut être mémorisée qu'après une connexion réussie.
+    var typed by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+    var failure by remember { mutableStateOf<Pair<String, String>?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -85,21 +89,31 @@ private fun App(store: Store) {
             connecting = null
             when {
                 h != 0L -> {
+                    typed = null
                     val newSaved = if (remember) Core.credential(h) else null
                     if (!newSaved.contentEquals(m.saved)) replace(m.copy(saved = newSaved))
                     session = Session(h, m.name)
                 }
                 Core.lastErrorKind() == 1 -> {
+                    typed = null
                     if (m.saved != null) replace(m.copy(saved = null))
                     asking = PasswordAsk(m.copy(saved = null), wake, "Mot de passe incorrect.")
                 }
-                else -> toast(Core.lastError())
+                else -> {
+                    if (password != null) typed = Triple(m.id, password, remember)
+                    failure = "Connexion à « ${m.name} » impossible" to Core.lastError()
+                }
             }
         }
     }
 
     fun connectClicked(m: Machine, wake: Boolean) {
-        if (m.saved != null) connect(m, wake, null, true) else asking = PasswordAsk(m, wake)
+        val t = typed
+        when {
+            m.saved != null -> connect(m, wake, null, true)
+            t != null && t.first == m.id -> connect(m, wake, t.second, t.third)
+            else -> asking = PasswordAsk(m, wake)
+        }
     }
 
     // ---------- session en cours ----------
@@ -168,12 +182,29 @@ private fun App(store: Store) {
             editing = null
         })
     }
+    failure?.let { (title, message) ->
+        AlertDialog(
+            onDismissRequest = { failure = null },
+            title = { Text(title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(message, color = Danger)
+                    Text(
+                        "Vérifiez que l'accès à distance est activé sur l'ordinateur, que le téléphone est " +
+                            "sur le même réseau Wi-Fi, et que le pare-feu autorise Reemote.",
+                        color = Muted, fontSize = 14.sp,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
+        )
+    }
     deleting?.let { m ->
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Supprimer « ${m.name} » ?") },
             confirmButton = {
-                TextButton(onClick = { update(machines.filter { it.id != m.id }); deleting = null }) {
+                TextButton(onClick = { update(machines.filter { it.id != m.id }); if (typed?.first == m.id) typed = null; deleting = null }) {
                     Text("Supprimer", color = Danger)
                 }
             },

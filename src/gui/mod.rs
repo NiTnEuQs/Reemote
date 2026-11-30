@@ -49,12 +49,16 @@ enum Dialog {
     Edit { index: Option<usize>, name: String, address: String, mac: String, error: String },
     Password { index: usize, wake: bool, password: String, remember: bool, error: String },
     ConfirmDelete(usize),
+    /// Erreur de connexion, affichée jusqu'à ce qu'on la ferme.
+    Error { title: String, message: String },
 }
 
 struct Connecting {
     index: usize,
     wake: bool,
     remember: bool,
+    /// Mot de passe tapé (gardé en mémoire si la connexion échoue avant la vérification).
+    password: Option<String>,
     status: Arc<Mutex<String>>,
     cancel: Arc<AtomicBool>,
     result: mpsc::Receiver<Result<Connected>>,
@@ -72,6 +76,9 @@ struct App {
     page: Page,
     dialog: Option<Dialog>,
     connecting: Option<Connecting>,
+    /// Mot de passe déjà tapé pour un ordinateur, réutilisé tant que l'app reste ouverte
+    /// (la clé ne peut être mémorisée qu'après une connexion réussie).
+    typed: Option<(usize, String, bool)>,
     remote: Option<RemoteSession>,
     toast: Option<(String, bool, Instant)>,
     host: HostState,
@@ -95,6 +102,7 @@ impl App {
             page: Page::Machines,
             dialog: None,
             connecting: None,
+            typed: None,
             remote: None,
             toast: None,
             host: HostState {
@@ -128,6 +136,10 @@ impl App {
         let mac = if wake { wol::parse_mac(&m.mac).ok() } else { None };
         let status = Arc::new(Mutex::new(String::from("Connexion…")));
         let cancel = Arc::new(AtomicBool::new(false));
+        let password = match &cred {
+            Credential::Password(p) => Some(p.clone()),
+            Credential::Stored { .. } => None,
+        };
         let (tx, rx) = mpsc::channel();
         {
             let (status, cancel, ctx) = (status.clone(), cancel.clone(), ctx.clone());
@@ -137,7 +149,7 @@ impl App {
                 ctx.request_repaint();
             });
         }
-        self.connecting = Some(Connecting { index, wake, remember, status, cancel, result: rx });
+        self.connecting = Some(Connecting { index, wake, remember, password, status, cancel, result: rx });
     }
 
     fn connect_clicked(&mut self, ctx: &egui::Context, index: usize, wake: bool) {
@@ -146,6 +158,11 @@ impl App {
                 self.start_connect(ctx, index, wake, Credential::Stored { install_salt, key }, true)
             }
             None => {
+                if let Some((i, pw, remember)) = self.typed.clone() {
+                    if i == index {
+                        return self.start_connect(ctx, index, wake, Credential::Password(pw), remember);
+                    }
+                }
                 self.dialog = Some(Dialog::Password {
                     index,
                     wake,
@@ -173,6 +190,7 @@ impl App {
         }
         match res {
             Ok(conn) => {
+                self.typed = None;
                 let m = &mut self.cfg.machines[c.index];
                 let new_key = c.remember.then_some((conn.install_salt, conn.key));
                 if m.saved_key != new_key {
@@ -183,6 +201,7 @@ impl App {
                 self.remote = Some(RemoteSession::start(ctx, name, conn));
             }
             Err(e) if e.downcast_ref::<AuthFailed>().is_some() => {
+                self.typed = None;
                 if self.cfg.machines[c.index].saved_key.take().is_some() {
                     self.save();
                 }
@@ -195,7 +214,13 @@ impl App {
                 });
                 let _ = c.wake;
             }
-            Err(e) => self.notify(format!("{e:#}"), true),
+            Err(e) => {
+                if let Some(pw) = c.password {
+                    self.typed = Some((c.index, pw, c.remember));
+                }
+                let name = self.cfg.machines.get(c.index).map(|m| m.name.clone()).unwrap_or_default();
+                self.dialog = Some(Dialog::Error { title: format!("Connexion à « {name} » impossible"), message: format!("{e:#}") });
+            }
         }
     }
 
@@ -558,6 +583,7 @@ impl App {
                                     }
                                     None => self.cfg.machines.push(m),
                                 }
+                                self.typed = None;
                                 self.save();
                                 keep = false;
                             }
@@ -591,6 +617,7 @@ impl App {
                     });
                 });
             }
+            Dialog::Error { .. } => {}
             Dialog::ConfirmDelete(i) => {
                 let name = self.cfg.machines[*i].name.clone();
                 window("Supprimer l'ordinateur").show(ctx, |ui| {
@@ -598,6 +625,7 @@ impl App {
                     ui.horizontal(|ui| {
                         if theme::danger(ui, "Supprimer").clicked() {
                             self.cfg.machines.remove(*i);
+                            self.typed = None;
                             self.save();
                             keep = false;
                         }
@@ -607,6 +635,20 @@ impl App {
                     });
                 });
             }
+        }
+        if let Dialog::Error { title, message } = &d {
+            window(title).show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(RichText::new(message.as_str()).color(theme::DANGER));
+                ui.add_space(4.0);
+                ui.label(theme::muted(
+                    "Vérifiez que l'accès à distance est activé sur cet ordinateur, que les deux appareils sont \
+                     sur le même réseau, et que le pare-feu autorise Reemote.",
+                ));
+                if theme::primary(ui, "OK").clicked() {
+                    keep = false;
+                }
+            });
         }
         if keep && self.dialog.is_none() {
             self.dialog = Some(d);

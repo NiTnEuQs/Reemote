@@ -43,9 +43,9 @@ Name: "{group}\{#AppName}"; Filename: "{app}\reemote.exe"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\reemote.exe"; Tasks: desktopicon
 
 [Run]
-; Autorise les connexions entrantes sur les réseaux privés uniquement (évite l'alerte du pare-feu).
+; Autorise les connexions entrantes (réseaux privés et publics : Windows 11 classe souvent le Wi-Fi de la maison en « public »).
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Reemote"""; Flags: runhidden
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Reemote"" dir=in action=allow program=""{app}\reemote.exe"" enable=yes profile=private"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Reemote"" dir=in action=allow program=""{app}\reemote.exe"" enable=yes profile=private,public"; Flags: runhidden
 Filename: "{app}\reemote.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
