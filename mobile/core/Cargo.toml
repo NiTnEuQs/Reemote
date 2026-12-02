@@ -1,6 +1,6 @@
 [package]
 name = "reemote-core"
-version = "2026.12.2+3"
+version = "2026.12.1+0"
 edition = "2021"
 description = "Cœur partagé (protocole, chiffrement, image) des apps mobiles Reemote"
 
