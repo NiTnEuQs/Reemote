@@ -30,14 +30,14 @@ pub fn run() -> Result<()> {
         .map_err(|e| anyhow!("menu : {e}"))?;
     let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
 
-    let mut builder = EventLoopBuilder::new();
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut event_loop = EventLoopBuilder::new().build();
     // macOS : pas d'icône dans le Dock, seulement la barre de menus.
     #[cfg(target_os = "macos")]
     {
-        use tao::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-        builder.with_activation_policy(ActivationPolicy::Accessory);
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
     }
-    let event_loop = builder.build();
 
     let mut tray: Option<TrayIcon> = None;
     let mut last_status = Instant::now();
