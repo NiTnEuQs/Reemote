@@ -47,7 +47,7 @@ enum Page {
 }
 
 enum Dialog {
-    Edit { index: Option<usize>, name: String, address: String, mac: String, error: String },
+    Edit { index: Option<usize>, name: String, address: String, mac: String, remote_id: String, error: String },
     Password { index: usize, wake: bool, password: String, remember: bool, error: String },
     ConfirmDelete(usize),
     /// Erreur de connexion, affichée jusqu'à ce qu'on la ferme.
@@ -179,7 +179,7 @@ impl App {
 
     fn start_connect(&mut self, ctx: &egui::Context, index: usize, wake: bool, cred: Credential, remember: bool) {
         let m = &self.cfg.machines[index];
-        let target = m.address.clone();
+        let target = client::spec(&m.address, &m.remote_id);
         let mac = if wake { wol::parse_mac(&m.mac).ok() } else { None };
         let status = Arc::new(Mutex::new(String::from("Connexion…")));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -351,6 +351,7 @@ impl App {
                         name: String::new(),
                         address: String::new(),
                         mac: String::new(),
+                        remote_id: String::new(),
                         error: String::new(),
                     });
                 }
@@ -377,7 +378,7 @@ impl App {
         }
 
         // Ordinateurs à sonder : mis à jour seulement si la liste a changé.
-        let addresses: Vec<String> = self.cfg.machines.iter().map(|m| m.address.clone()).collect();
+        let addresses: Vec<String> = self.cfg.machines.iter().map(|m| client::spec(&m.address, &m.remote_id)).collect();
         {
             let mut w = self.watched.lock().unwrap();
             if *w != addresses {
@@ -391,7 +392,7 @@ impl App {
                 theme::card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        let state = presence.get(&m.address).copied();
+                        let state = presence.get(&client::spec(&m.address, &m.remote_id)).copied();
                         let (color, text) = match state {
                             Some(Presence::Available) => (theme::SUCCESS, "Allumé"),
                             Some(Presence::Busy) => (theme::WARNING, "Allumé · déjà contrôlé"),
@@ -405,7 +406,10 @@ impl App {
                                 ui.label(theme::title(&m.name));
                                 theme::status_dot(ui, color, text);
                             });
-                            let mut info = m.address.clone();
+                            let mut info = if m.address.is_empty() { "À distance".to_string() } else { m.address.clone() };
+                            if !m.remote_id.is_empty() && !m.address.is_empty() {
+                                info += "   ·   accès à distance";
+                            }
                             if !m.mac.is_empty() {
                                 info += &format!("   ·   MAC {}", m.mac);
                             }
@@ -462,6 +466,7 @@ impl App {
                     name: m.name.clone(),
                     address: m.address.clone(),
                     mac: m.mac.clone(),
+                    remote_id: m.remote_id.clone(),
                     error: String::new(),
                 });
             }
@@ -654,13 +659,15 @@ impl App {
                 .default_width(380.0)
         };
         match &mut d {
-            Dialog::Edit { index, name, address, mac, error } => {
+            Dialog::Edit { index, name, address, mac, remote_id, error } => {
                 let title = if index.is_some() { "Modifier l'ordinateur" } else { "Ajouter un ordinateur" };
                 window(title).show(ctx, |ui| {
                     ui.label("Nom");
                     ui.add(TextEdit::singleline(name).hint_text("PC du bureau").desired_width(f32::INFINITY));
-                    ui.label("Adresse IP ou nom");
+                    ui.label("Adresse IP ou nom (réseau local)");
                     ui.add(TextEdit::singleline(address).hint_text("192.168.1.42").desired_width(f32::INFINITY));
+                    ui.label("Identifiant à distance (facultatif, pour se connecter hors de chez vous)");
+                    ui.add(TextEdit::singleline(remote_id).hint_text("collez l'identifiant affiché sur l'ordinateur").desired_width(f32::INFINITY));
                     ui.label("Adresse MAC (facultatif, pour l'allumer)");
                     ui.add(TextEdit::singleline(mac).hint_text("AA:BB:CC:DD:EE:FF").desired_width(f32::INFINITY));
                     ui.label(theme::muted("Ces informations sont affichées dans « Cet ordinateur » sur la machine à contrôler.").small());
@@ -669,8 +676,8 @@ impl App {
                     }
                     ui.horizontal(|ui| {
                         if theme::primary(ui, "Enregistrer").clicked() {
-                            if name.trim().is_empty() || address.trim().is_empty() {
-                                *error = "Le nom et l'adresse sont obligatoires.".into();
+                            if name.trim().is_empty() || (address.trim().is_empty() && remote_id.trim().is_empty()) {
+                                *error = "Le nom et l'adresse (ou l'identifiant à distance) sont obligatoires.".into();
                             } else if !mac.trim().is_empty() && wol::parse_mac(mac.trim()).is_err() {
                                 *error = "Adresse MAC invalide.".into();
                             } else {
@@ -678,12 +685,13 @@ impl App {
                                     name: name.trim().into(),
                                     address: address.trim().into(),
                                     mac: mac.trim().to_uppercase(),
+                                    remote_id: remote_id.trim().into(),
                                     saved_key: None,
                                 };
                                 match index {
                                     Some(i) => {
                                         let old = &mut self.cfg.machines[*i];
-                                        let same_host = old.address == m.address;
+                                        let same_host = old.address == m.address && old.remote_id == m.remote_id;
                                         let key = if same_host { old.saved_key } else { None };
                                         *old = Machine { saved_key: key, ..m };
                                     }

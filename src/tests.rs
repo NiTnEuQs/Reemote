@@ -69,8 +69,8 @@ fn config_roundtrip() {
     let mut c = Config::parse("");
     c.verifier = Some([7; 32]);
     c.fps = 20;
-    c.machines.push(Machine { name: "PC\tdu bureau".into(), address: "192.168.1.42".into(), mac: "AA:BB:CC:DD:EE:FF".into(), saved_key: Some(([1; 16], [2; 32])) });
-    c.machines.push(Machine { name: "Mac".into(), address: "mac.local".into(), mac: String::new(), saved_key: None });
+    c.machines.push(Machine { name: "PC\tdu bureau".into(), address: "192.168.1.42".into(), mac: "AA:BB:CC:DD:EE:FF".into(), remote_id: "abc123".into(), saved_key: Some(([1; 16], [2; 32])) });
+    c.machines.push(Machine { name: "Mac".into(), address: "mac.local".into(), mac: String::new(), remote_id: String::new(), saved_key: None });
     let back = Config::parse(&c.serialize());
     assert_eq!(back.install_salt, c.install_salt);
     assert_eq!(back.verifier, c.verifier);
@@ -166,4 +166,43 @@ fn connexion_reussie_remet_le_compteur_a_zero() {
     l.success();
     l.fail(t0);
     assert!(l.allow(t0));
+}
+
+#[test]
+fn spec_assemble_et_separe_adresse_et_identifiant() {
+    use crate::client::{spec, split_spec};
+    assert_eq!(spec("192.168.1.42", ""), "192.168.1.42");
+    assert_eq!(spec("192.168.1.42", " abc "), "192.168.1.42#abc");
+    assert_eq!(spec("", "abc"), "#abc");
+    assert_eq!(split_spec("192.168.1.42"), ("192.168.1.42", None));
+    assert_eq!(split_spec("192.168.1.42#abc"), ("192.168.1.42", Some("abc")));
+    assert_eq!(split_spec("#abc"), ("", Some("abc")));
+}
+
+#[test]
+fn resolve_prefere_le_local() {
+    use std::net::TcpListener;
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let local = l.local_addr().unwrap();
+    let r = crate::client::resolve_with(&format!("{local}#abc"), |_| panic!("le tunnel ne doit pas être ouvert"));
+    assert_eq!(r.unwrap(), local);
+}
+
+#[test]
+fn resolve_bascule_sur_distant() {
+    // Port local fermé : on libère un port puis on y vise.
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap()
+    };
+    let tunnel: std::net::SocketAddr = "127.0.0.1:9".parse().unwrap();
+    let r = crate::client::resolve_with(&format!("{closed}#abc"), |id| {
+        assert_eq!(id, "abc");
+        Ok(tunnel)
+    });
+    assert_eq!(r.unwrap(), tunnel);
+    // Sans identifiant, l'adresse locale est renvoyée telle quelle, même injoignable.
+    assert_eq!(crate::client::resolve_with(&closed.to_string(), |_| panic!("pas de tunnel")).unwrap(), closed);
+    // Identifiant seul : directement le tunnel.
+    assert_eq!(crate::client::resolve_with("#abc", |_| Ok(tunnel)).unwrap(), tunnel);
 }

@@ -44,6 +44,8 @@ pub struct Machine {
     pub name: String,
     pub address: String,
     pub mac: String,
+    /// Identifiant pour la connexion à distance (facultatif ; vide = réseau local seulement).
+    pub remote_id: String,
     /// Clé mémorisée après une connexion réussie (« se souvenir du mot de passe »).
     pub saved_key: Option<([u8; 16], [u8; 32])>,
 }
@@ -93,7 +95,13 @@ impl Config {
                             (Some(s), Some(k)) => Some((s, k)),
                             _ => None,
                         };
-                        c.machines.push(Machine { name: f[0].into(), address: f[1].into(), mac: f[2].into(), saved_key });
+                        c.machines.push(Machine {
+                            name: f[0].into(),
+                            address: f[1].into(),
+                            mac: f[2].into(),
+                            remote_id: f.get(5).map(|s| s.trim().to_string()).unwrap_or_default(),
+                            saved_key,
+                        });
                     }
                 }
                 _ => {}
@@ -116,7 +124,7 @@ impl Config {
         s += &format!("port={}\nfps={}\nscale={}\n", self.port, self.fps, self.scale);
         for m in &self.machines {
             let (salt, key) = m.saved_key.map(|(a, b)| (to_hex(&a), to_hex(&b))).unwrap_or_default();
-            s += &format!("machine={}\t{}\t{}\t{salt}\t{key}\n", clean(&m.name), clean(&m.address), clean(&m.mac));
+            s += &format!("machine={}\t{}\t{}\t{salt}\t{key}\t{}\n", clean(&m.name), clean(&m.address), clean(&m.mac), clean(&m.remote_id));
         }
         s
     }
