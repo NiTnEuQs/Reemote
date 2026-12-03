@@ -533,15 +533,31 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.label(theme::title("Pour s'y connecter"));
                 ui.label(theme::muted("Sur l'autre ordinateur, ajoutez celui-ci avec ces informations."));
+                ui.label(
+                    theme::muted("L'identifiant à distance permet de se connecter hors de chez vous. Ne le publiez pas : le mot de passe reste nécessaire.")
+                        .small(),
+                );
                 egui::Grid::new("infos").num_columns(3).spacing(vec2(18.0, 8.0)).show(ui, |ui| {
-                    let rows = [
+                    let mut rows = vec![
                         ("Adresse IP", self.ip.clone().unwrap_or_else(|| "inconnue".into())),
                         ("Adresse MAC", self.mac.clone().unwrap_or_else(|| "inconnue".into())),
                         ("Port", self.cfg.port.to_string()),
                     ];
+                    // Identifiant pour se connecter hors du réseau local (écrit par l'hôte au démarrage).
+                    let remote_id = std::fs::read_to_string(system::tunnel_id_path()).ok().map(|s| s.trim().to_string());
+                    if let Some(id) = remote_id.filter(|s| s.len() > 20) {
+                        rows.push(("Identifiant à distance", id));
+                    }
                     for (label, value) in rows {
                         ui.label(theme::muted(label));
-                        ui.label(RichText::new(&value).monospace().size(15.0));
+                        let shown = if value.chars().count() > 24 {
+                            let head: String = value.chars().take(10).collect();
+                            let tail: String = value.chars().rev().take(10).collect::<Vec<_>>().into_iter().rev().collect();
+                            format!("{head}…{tail}")
+                        } else {
+                            value.clone()
+                        };
+                        ui.label(RichText::new(&shown).monospace().size(15.0));
                         if ui.small_button("Copier").clicked() {
                             ui.ctx().copy_text(value);
                         }
