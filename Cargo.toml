@@ -11,8 +11,10 @@ chacha20poly1305 = "0.10"
 eframe = "0.31"
 enigo = "0.3"
 getrandom = { version = "0.2", features = ["std"] }
+iroh = "1.6"
 lz4_flex = "0.11"
 mac_address = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "sync", "time"] }
 xcap = "0.7"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

@@ -9,6 +9,7 @@ mod gui;
 mod host;
 mod proto;
 mod system;
+mod tunnel;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
 mod wol;

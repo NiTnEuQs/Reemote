@@ -14,7 +14,9 @@ anyhow = "1"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 getrandom = { version = "0.2", features = ["std"] }
+iroh = "1.6"
 lz4_flex = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "sync", "time"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
