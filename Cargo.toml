@@ -1,6 +1,6 @@
 [package]
 name = "reemote"
-version = "2026.12.1+1"
+version = "2026.12.3+0"
 edition = "2021"
 description = "Prise de contrôle à distance légère (Windows/macOS) avec réveil Wake-on-LAN"
 

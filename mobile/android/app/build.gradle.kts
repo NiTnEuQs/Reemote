@@ -12,8 +12,8 @@ android {
         applicationId = "fr.reemote.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 202612011
-        versionName = "2026.12.1.1"
+        versionCode = 202612030
+        versionName = "2026.12.3.0"
     }
 
     // Signature : clé fournie par la CI (secrets) si présente, sinon clé de débogage.
