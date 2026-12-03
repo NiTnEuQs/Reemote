@@ -14,6 +14,7 @@ Wake-on-LAN. Windows et macOS (hôte + client), Android et iOS (clients). Dépô
 - **Commits** : Conventional Commits en français (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `ci:`), sujet à l'impératif, sans point final.
 - **Flux de livraison** : une fois le travail commité, pousser automatiquement sans redemander (`git -c push.negotiate=true push -q -u origin <branche>`), ouvrir une PR vers `main`, puis activer le fusionnement automatique (`gh api repos/NiTnEuQs/Reemote/pulls/{n}/ccr/auto_merge -X PUT -f merge_method=squash`). Le titre de la PR suit aussi Conventional Commits.
 - Terminer les messages de commit par les lignes `Co-Authored-By` et `Claude-Session` fournies par le système.
+- **Pull requests** : ne jamais mentionner Claude dans le titre ni la description d'une PR (pas de `Co-Authored-By`, pas de ligne « Generated with Claude Code », pas de lien de session).
 - README : version grand public uniquement (pas de section développeur), avec l'avertissement sur l'usage de l'IA.
 
 ## Architecture
