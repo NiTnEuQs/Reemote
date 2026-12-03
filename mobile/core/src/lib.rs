@@ -13,6 +13,8 @@ mod crypto;
 mod frame;
 #[path = "../../../src/proto.rs"]
 mod proto;
+#[path = "../../../src/tunnel.rs"]
+mod tunnel;
 #[path = "../../../src/wol.rs"]
 mod wol;
 

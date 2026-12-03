@@ -11,10 +11,15 @@ data class Machine(
     val name: String = "",
     val address: String = "",
     val mac: String = "",
+    /** Identifiant pour la connexion à distance (facultatif). */
+    val remoteId: String = "",
     /** Sel + clé (48 octets) mémorisés après une connexion réussie. */
     val saved: ByteArray? = null,
 ) {
     val hasMac get() = mac.isNotBlank()
+
+    /** Cible transmise au cœur Rust : « adresse » ou « adresse#identifiant » (réseau local d'abord, puis distant). */
+    val target get() = if (remoteId.isBlank()) address else "${address.trim()}#${remoteId.trim()}"
 }
 
 /** Liste des ordinateurs, dans le stockage privé de l'app (inaccessible aux autres apps). */
@@ -30,6 +35,7 @@ class Store(context: Context) {
                 name = o.optString("name"),
                 address = o.optString("address"),
                 mac = o.optString("mac"),
+                remoteId = o.optString("remoteId"),
                 saved = o.optString("saved").takeIf { it.isNotEmpty() }?.let { Base64.decode(it, Base64.NO_WRAP) },
             )
         }
@@ -43,6 +49,7 @@ class Store(context: Context) {
                 put("name", m.name)
                 put("address", m.address)
                 put("mac", m.mac)
+                put("remoteId", m.remoteId)
                 put("saved", m.saved?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: "")
             })
         }

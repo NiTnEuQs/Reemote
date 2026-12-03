@@ -44,7 +44,7 @@ struct ContentView: View {
                     ForEach(store.machines) { m in
                         MachineCard(
                             machine: m,
-                            presence: presence[m.address],
+                            presence: presence[m.target],
                             remembered: store.saved(for: m.id) != nil,
                             onConnect: { connectClicked(m, wake: false) },
                             onWakeConnect: { connectClicked(m, wake: true) },
@@ -124,8 +124,8 @@ struct ContentView: View {
         } message: {
             Text((failure?.message ?? "") + "\n\nVérifiez que l'accès à distance est activé sur l'ordinateur, que l'iPhone est sur le même réseau Wi-Fi et que Reemote a accès au réseau local (Réglages → Confidentialité → Réseau local).")
         }
-        .task(id: store.machines.map(\.address)) {
-            let addresses = Array(Set(store.machines.map(\.address)))
+        .task(id: store.machines.map(\.target)) {
+            let addresses = Array(Set(store.machines.map(\.target)))
             while !Task.isCancelled {
                 let results = await withTaskGroup(of: (String, Core.Presence).self) { group in
                     for a in addresses { group.addTask { (a, Core.probe(a)) } }
@@ -211,7 +211,7 @@ struct ContentView: View {
         connecting = m
         let saved = password == nil ? store.saved(for: m.id) : nil
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = Core.connect(address: m.address, password: password, saved: saved, wakeMac: wake ? m.mac : nil)
+            let r = Core.connect(address: m.target, password: password, saved: saved, wakeMac: wake ? m.mac : nil)
             DispatchQueue.main.async {
                 guard connectToken == token, connecting != nil else { return } // annulé
                 connecting = nil
@@ -308,7 +308,7 @@ struct MachineCard: View {
                         Circle().fill(stateColor).frame(width: 8, height: 8)
                         Text(stateLabel).font(.caption).foregroundStyle(stateColor)
                     }
-                    Text(machine.address).foregroundStyle(Theme.muted).font(.subheadline)
+                    Text(machine.address.isEmpty ? "À distance" : machine.address).foregroundStyle(Theme.muted).font(.subheadline)
                     if remembered {
                         Label("Mot de passe mémorisé", systemImage: "lock.fill").font(.caption).foregroundStyle(Theme.muted)
                     }
@@ -355,8 +355,10 @@ struct EditSheet: View {
             Form {
                 Section {
                     TextField("Nom (ex. PC du bureau)", text: $machine.name)
-                    TextField("Adresse IP (ex. 192.168.1.42)", text: $machine.address)
+                    TextField("Adresse IP du réseau local (ex. 192.168.1.42)", text: $machine.address)
                         .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Identifiant à distance (facultatif)", text: $machine.remoteId)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
                 } footer: {
                     Text("Ces informations s'affichent dans « Cet ordinateur » sur le PC ou Mac.")
                 }
@@ -379,9 +381,10 @@ struct EditSheet: View {
                         var m = machine
                         m.name = m.name.trimmingCharacters(in: .whitespaces)
                         m.address = m.address.trimmingCharacters(in: .whitespaces)
+                        m.remoteId = m.remoteId.trimmingCharacters(in: .whitespaces)
                         m.mac = m.mac.trimmingCharacters(in: .whitespaces).uppercased()
-                        if m.name.isEmpty || m.address.isEmpty {
-                            error = "Le nom et l'adresse sont obligatoires."
+                        if m.name.isEmpty || (m.address.isEmpty && m.remoteId.isEmpty) {
+                            error = "Le nom et l'adresse (ou l'identifiant à distance) sont obligatoires."
                         } else if !m.mac.isEmpty && !isValidMac(m.mac) {
                             error = "Adresse MAC invalide."
                         } else {

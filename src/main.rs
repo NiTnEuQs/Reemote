@@ -1,6 +1,7 @@
 // Pas de fenêtre de console sous Windows : c'est une application graphique.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod attempts;
 mod client;
 mod config;
 mod crypto;
@@ -9,6 +10,7 @@ mod gui;
 mod host;
 mod proto;
 mod system;
+mod tunnel;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
 mod wol;

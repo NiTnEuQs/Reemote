@@ -6,6 +6,27 @@ struct Machine: Identifiable, Codable, Equatable {
     var name = ""
     var address = ""
     var mac = ""
+    /// Identifiant pour la connexion à distance (facultatif).
+    var remoteId = ""
+
+    init() {}
+
+    // Les anciennes données n'ont pas « remoteId » : on tolère son absence.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        address = try c.decode(String.self, forKey: .address)
+        mac = try c.decode(String.self, forKey: .mac)
+        remoteId = try c.decodeIfPresent(String.self, forKey: .remoteId) ?? ""
+    }
+
+    /// Cible transmise au cœur Rust : « adresse » ou « adresse#identifiant » (réseau local d'abord, puis distant).
+    var target: String {
+        let r = remoteId.trimmingCharacters(in: .whitespaces)
+        return r.isEmpty ? address : "\(address.trimmingCharacters(in: .whitespaces))#\(r)"
+    }
+
     var hasMac: Bool { !mac.trimmingCharacters(in: .whitespaces).isEmpty }
 }
 
@@ -34,7 +55,7 @@ final class Store: ObservableObject {
 
     func upsert(_ m: Machine) {
         if let i = machines.firstIndex(where: { $0.id == m.id }) {
-            if machines[i].address != m.address { setSaved(nil, for: m.id) }
+            if machines[i].address != m.address || machines[i].remoteId != m.remoteId { setSaved(nil, for: m.id) }
             machines[i] = m
         } else {
             machines.append(m)

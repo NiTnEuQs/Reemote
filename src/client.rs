@@ -22,6 +22,44 @@ fn resolve(target: &str) -> Result<SocketAddr> {
         .ok_or_else(|| anyhow!("adresse introuvable : {target}"))
 }
 
+/// Cible d'un ordinateur : adresse locale et, facultativement, identifiant de connexion à distance,
+/// sous la forme `adresse#identifiant` (l'adresse peut être vide).
+pub fn spec(address: &str, remote_id: &str) -> String {
+    let id = remote_id.trim();
+    if id.is_empty() {
+        address.trim().to_string()
+    } else {
+        format!("{}#{id}", address.trim())
+    }
+}
+
+pub fn split_spec(spec: &str) -> (&str, Option<&str>) {
+    match spec.split_once('#') {
+        Some((a, id)) if !id.trim().is_empty() => (a.trim(), Some(id.trim())),
+        Some((a, _)) => (a.trim(), None),
+        None => (spec.trim(), None),
+    }
+}
+
+/// Adresse à joindre : le réseau local d'abord (1,5 s) s'il est connu, sinon le tunnel distant.
+/// Sans identifiant distant, l'adresse locale est utilisée telle quelle.
+pub fn resolve_with(spec: &str, open_tunnel: impl FnOnce(&str) -> Result<SocketAddr>) -> Result<SocketAddr> {
+    let (address, remote_id) = split_spec(spec);
+    let Some(id) = remote_id else { return resolve(address) };
+    if !address.is_empty() {
+        if let Ok(addr) = resolve(address) {
+            if TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).is_ok() {
+                return Ok(addr);
+            }
+        }
+    }
+    open_tunnel(id)
+}
+
+pub fn resolve_target(spec: &str) -> Result<SocketAddr> {
+    resolve_with(spec, crate::tunnel::open_client_tunnel)
+}
+
 /// Envoie le paquet de réveil : diffusion générale, diffusion sur le sous-réseau de l'adresse,
 /// puis directement à l'adresse (utile quand la diffusion est interdite, par exemple sur iOS).
 /// Réussit si au moins un envoi a pu partir.
@@ -52,10 +90,16 @@ pub fn connect(
 ) -> Result<Connected> {
     let set = |s: &str| *status.lock().unwrap() = s.to_string();
     set("Recherche de l'ordinateur…");
-    let addr = resolve(target)?;
+    let (address, _) = split_spec(target);
+    // L'allumage ne se fait que sur le réseau local : on vise l'adresse locale, jamais le tunnel.
+    let addr = match wake_mac {
+        Some(_) if address.is_empty() => bail!("l'allumage demande l'adresse de l'ordinateur sur le réseau local"),
+        Some(_) => resolve(address)?,
+        None => resolve_target(target)?,
+    };
     let stream = match wake_mac {
         None => TcpStream::connect_timeout(&addr, Duration::from_secs(8))
-            .with_context(|| format!("{target} ne répond pas. L'accès à distance est-il activé sur cet ordinateur ?"))?,
+            .with_context(|| format!("{} ne répond pas. L'accès à distance est-il activé sur cet ordinateur ?", if address.is_empty() { "L'ordinateur" } else { address }))?,
         Some(mac) => {
             let deadline = Instant::now() + Duration::from_secs(240);
             let mut last_wake: Option<Instant> = None;
@@ -64,7 +108,7 @@ pub fn connect(
                     bail!("connexion annulée");
                 }
                 if last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(20)) {
-                    wake(&mac, target)?;
+                    wake(&mac, address)?;
                     last_wake = Some(Instant::now());
                 }
                 let left = deadline.saturating_duration_since(Instant::now()).as_secs();
@@ -150,11 +194,13 @@ pub enum Presence {
 /// Vérifie rapidement si Reemote répond sur cet ordinateur (≈ 2 s maximum).
 pub fn probe(target: &str) -> Presence {
     use std::io::{Read, Write};
-    let Ok(addr) = resolve(target) else { return Presence::Offline };
+    let via_tunnel = split_spec(target).1.is_some();
+    let Ok(addr) = resolve_target(target) else { return Presence::Offline };
     let Ok(s) = TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) else {
         return Presence::Offline;
     };
-    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    // Par le tunnel, l'établissement de la liaison peut prendre quelques secondes.
+    let _ = s.set_read_timeout(Some(Duration::from_secs(if via_tunnel { 10 } else { 2 })));
     let mut hello = crate::crypto::PING.to_vec();
     hello.extend_from_slice(&[0u8; 16]);
     if (&s).write_all(&hello).is_err() {
@@ -163,7 +209,10 @@ pub fn probe(target: &str) -> Presence {
     let mut r = [0u8; 5];
     match (&s).read_exact(&mut r) {
         Ok(()) if &r[..4] == b"PONG" && r[4] == 1 => Presence::Busy,
-        // Une ancienne version de l'hôte ferme la connexion sans répondre : elle est bien là.
+        Ok(()) if &r[..4] == b"PONG" => Presence::Available,
+        // Par le tunnel, une fermeture sans réponse veut dire que l'hôte est injoignable.
+        Err(_) if via_tunnel => Presence::Offline,
+        // Une ancienne version de l'hôte (en local) ferme la connexion sans répondre : elle est bien là.
         _ => Presence::Available,
     }
 }
