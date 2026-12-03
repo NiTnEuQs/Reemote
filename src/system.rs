@@ -80,6 +80,10 @@ pub fn pid_path() -> PathBuf {
 pub fn status_path() -> PathBuf {
     data_dir().join("hote.etat")
 }
+/// Identifiant public de l'hôte pour la connexion à distance (écrit par l'hôte, lu par l'interface).
+pub fn tunnel_id_path() -> PathBuf {
+    data_dir().join("hote.id")
+}
 pub fn log_path() -> PathBuf {
     data_dir().join("hote.log")
 }

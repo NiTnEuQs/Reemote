@@ -8,7 +8,7 @@ use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -20,7 +20,9 @@ use crate::config::Config;
 use crate::crypto::{self, Receiver, Sender};
 use crate::frame;
 use crate::proto::{self, ClientMsg, KeyRef, Special, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT};
-use crate::system;
+use crate::system::{self, tunnel_id_path};
+use crate::tunnel;
+use crate::attempts::Limiter;
 
 pub fn log(msg: &str) {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -46,9 +48,28 @@ pub fn run() -> Result<()> {
     let _ = fs::write(system::pid_path(), std::process::id().to_string());
     set_status("attente");
 
-    let cfg = Config::load();
+    let mut cfg = Config::load();
+    // Identité de l'hôte pour la connexion à distance : créée une fois, conservée dans les réglages.
+    let secret = cfg.tunnel_secret.unwrap_or_else(|| {
+        let k = tunnel::new_secret();
+        cfg.tunnel_secret = Some(k);
+        let _ = cfg.save();
+        k
+    });
     let listener = TcpListener::bind(("0.0.0.0", cfg.port)).map_err(|e| anyhow!("port {} indisponible : {e}", cfg.port))?;
     log(&format!("Hôte démarré, en écoute sur le port {}", cfg.port));
+    // Accès à distance sans port ouvert : connexion sortante uniquement. Un échec ne bloque pas l'hôte.
+    let _tunnel = match tunnel::start_host_tunnel(secret, cfg.port) {
+        Ok(t) => {
+            log(&format!("Accès à distance prêt (identifiant {})", t.id()));
+            let _ = fs::write(tunnel_id_path(), t.id());
+            Some(t)
+        }
+        Err(e) => {
+            log(&format!("Accès à distance indisponible : {e:#}"));
+            None
+        }
+    };
 
     // Windows/macOS : le serveur tourne dans un fil, et le fil principal affiche l'icône de
     // la barre des tâches / barre de menus (qui permet d'ouvrir l'interface ou de tout arrêter).
@@ -106,6 +127,14 @@ impl Drop for BusyGuard<'_> {
     }
 }
 
+/// Limite globale d'essais de mot de passe (le tunnel masque l'adresse réelle des clients).
+static LIMITER: Mutex<Option<Limiter>> = Mutex::new(None);
+
+fn with_limiter<R>(f: impl FnOnce(&mut Limiter) -> R) -> R {
+    let mut g = LIMITER.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(Limiter::default))
+}
+
 fn handle(stream: TcpStream, busy: &AtomicBool) {
     let peer = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_else(|_| "?".into());
     match crypto::read_hello(&stream) {
@@ -113,6 +142,10 @@ fn handle(stream: TcpStream, busy: &AtomicBool) {
             let _ = (&stream).write_all(&[b'P', b'O', b'N', b'G', busy.load(Ordering::SeqCst) as u8]);
         }
         Ok(crypto::Hello::Connect(cn)) => {
+            if !with_limiter(|l| l.allow(Instant::now())) {
+                log(&format!("[{peer}] Refusé : trop d'échecs de mot de passe, réessayez dans une minute"));
+                return;
+            }
             if busy.swap(true, Ordering::SeqCst) {
                 let _ = (&stream).write_all(&crypto::BUSY);
                 log(&format!("[{peer}] Refusé : une session est déjà en cours"));
@@ -147,7 +180,16 @@ struct Dims {
 }
 
 fn session(stream: TcpStream, cn: [u8; 16], cfg: &Config, verifier: &[u8; 32], peer: &str) -> Result<()> {
-    let (mut tx, mut rx, client_os) = crypto::accept_hello(stream, cn, &cfg.install_salt, verifier)?;
+    let (mut tx, mut rx, client_os) = match crypto::accept_hello(stream, cn, &cfg.install_salt, verifier) {
+        Ok(x) => {
+            with_limiter(|l| l.success());
+            x
+        }
+        Err(e) => {
+            with_limiter(|l| l.fail(Instant::now()));
+            return Err(e);
+        }
+    };
     log(&format!("[{peer}] Contrôle à distance ACTIF"));
     set_status(&format!("actif\t{peer}"));
 

@@ -129,3 +129,41 @@ fn identifiant_hote_stable_pour_une_cle() {
     assert_eq!(crate::tunnel::id_from_secret(s), crate::tunnel::id_from_secret(s));
     assert_ne!(crate::tunnel::id_from_secret(s), crate::tunnel::id_from_secret(crate::tunnel::new_secret()));
 }
+
+#[test]
+fn reglages_conservent_la_cle_du_tunnel() {
+    let mut c = Config::parse("");
+    assert_eq!(c.tunnel_secret, None);
+    c.tunnel_secret = Some([7u8; 32]);
+    assert_eq!(Config::parse(&c.serialize()).tunnel_secret, Some([7u8; 32]));
+}
+
+#[test]
+fn echecs_repetes_bloquent_temporairement() {
+    use crate::attempts::Limiter;
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut l = Limiter::default();
+    for _ in 0..4 {
+        l.fail(t0);
+        assert!(l.allow(t0), "pas encore bloqué");
+    }
+    l.fail(t0); // 5e échec
+    assert!(!l.allow(t0 + Duration::from_secs(1)));
+    assert!(!l.allow(t0 + Duration::from_secs(59)));
+    assert!(l.allow(t0 + Duration::from_secs(61)));
+}
+
+#[test]
+fn connexion_reussie_remet_le_compteur_a_zero() {
+    use crate::attempts::Limiter;
+    use std::time::Instant;
+    let t0 = Instant::now();
+    let mut l = Limiter::default();
+    for _ in 0..4 {
+        l.fail(t0);
+    }
+    l.success();
+    l.fail(t0);
+    assert!(l.allow(t0));
+}
