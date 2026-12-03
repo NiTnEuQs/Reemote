@@ -87,6 +87,21 @@ gratuite pour les comptes développeur). Sans elle, l'app envoie le signal direc
 de l'ordinateur. Ça fonctionne avec beaucoup de box, mais pas toutes. Au premier lancement, acceptez
 aussi l'accès au **réseau local**.
 
+## Se connecter de n'importe où
+
+Pas besoin d'ouvrir de port sur votre box ni d'installer un VPN.
+
+1. Sur l'ordinateur à contrôler, ouvrez l'onglet **Cet ordinateur** : un **identifiant à distance** s'affiche. Copiez-le.
+2. Sur l'autre appareil, ajoutez l'ordinateur (ou modifiez-le) et collez l'identifiant dans **Identifiant à distance**. L'adresse IP devient facultative.
+3. Ensuite, un clic suffit : Reemote essaie d'abord le réseau local, puis la connexion à distance.
+
+À savoir :
+- La connexion passe par des serveurs relais publics uniquement pour mettre les deux appareils en relation. Ils ne voient rien de ce qui s'affiche ni de ce que vous tapez.
+- En 4G/5G ou sur certains réseaux stricts, la connexion directe est impossible et le trafic passe par un relais : l'affichage peut être plus lent.
+- **Ne publiez pas votre identifiant.** Le mot de passe reste obligatoire, et après 5 échecs de suite les connexions sont bloquées pendant une minute.
+- L'**allumage à distance** n'est pas possible depuis l'extérieur : un ordinateur éteint ne peut pas être joint. Le réveil ne fonctionne que sur le même réseau.
+- L'ordinateur doit être allumé et Reemote lancé pour accepter une connexion à distance.
+
 ## Configurer le réveil (Wake-on-LAN)
 
 Un ordinateur éteint ne fait tourner aucun logiciel : c'est sa carte réseau qui attend le
@@ -123,8 +138,9 @@ juste après le réveil.
 - Connexion chiffrée en ChaCha20-Poly1305. Les clés viennent du mot de passe via Argon2id.
 - L'hôte ne stocke pas le mot de passe, seulement une clé dérivée.
 - Un mauvais mot de passe ralentit la tentative suivante de 2 secondes.
-- **N'ouvrez pas le port 7878 sur Internet.** Pour un accès depuis l'extérieur, utilisez un VPN
-  (Tailscale, WireGuard, VPN de la box) et connectez-vous à l'adresse VPN.
+- Après 5 mots de passe faux d'affilée, les connexions sont bloquées pendant une minute.
+- **N'ouvrez pas le port 7878 sur Internet.** Pour un accès depuis l'extérieur, utilisez l'identifiant
+  à distance (voir « Se connecter de n'importe où »), qui ne demande aucun port ouvert.
 
 ## Limites actuelles
 

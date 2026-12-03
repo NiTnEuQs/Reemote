@@ -18,7 +18,7 @@ Wake-on-LAN. Windows et macOS (hôte + client), Android et iOS (clients). Dépô
 
 ## Architecture
 
-- Desktop (`src/`) : `main.rs` (sous-commandes : aucune = interface, `host`, `indicator <pair>`, `wake <MAC>`, `uninstall-cleanup`), `config.rs` (fichier texte `reglages.txt`), `crypto.rs`, `host.rs`, `client.rs`, `system.rs`, `tray.rs` (icône barre des tâches / barre de menus de l'hôte, Windows et macOS), `frame.rs`, `proto.rs`, `wol.rs`, `gui/` (egui/eframe 0.31 : `mod.rs`, `theme.rs`, `remote.rs`, `indicator.rs`), `tests.rs`.
+- Desktop (`src/`) : `main.rs` (sous-commandes : aucune = interface, `host`, `indicator <pair>`, `wake <MAC>`, `uninstall-cleanup`), `config.rs` (fichier texte `reglages.txt`), `crypto.rs`, `host.rs`, `client.rs`, `system.rs`, `tray.rs` (icône barre des tâches / barre de menus de l'hôte, Windows et macOS), `frame.rs`, `proto.rs`, `tunnel.rs`, `attempts.rs`, `wol.rs`, `gui/` (egui/eframe 0.31 : `mod.rs`, `theme.rs`, `remote.rs`, `indicator.rs`), `tests.rs`.
 - `mobile/core` : cœur Rust partagé (staticlib + cdylib + rlib). Réutilise `client, config, crypto, frame, proto, wol` du bureau via `#[path]`. `ffi.rs` + `include/reemote_core.h` pour iOS, `android.rs` (JNI, classe `fr.reemote.mobile.Core`) pour Android.
 - `mobile/android` : Kotlin / Jetpack Compose, minSdk 26.
 - `mobile/ios` : SwiftUI + UIKit, projet généré par XcodeGen (`project.yml`), iOS 16+.
@@ -33,7 +33,16 @@ Wake-on-LAN. Windows et macOS (hôte + client), Android et iOS (clients). Dépô
 - Une seule session à la fois (marqueur BUSY de 48 octets sinon).
 - L'hôte ne stocke que le vérificateur. Le client mémorise (sel, clé) après une connexion réussie seulement.
 - Écran : tuiles 64×64 différentielles, LZ4. Cmd et Ctrl sont échangés entre mac et non-mac.
-- Le port (7878 par défaut) ne doit jamais être exposé sur Internet ; passer par un VPN.
+- Le port (7878 par défaut) ne doit jamais être exposé sur Internet ; utiliser l'identifiant à distance (tunnel) ou un VPN.
+
+## Connexion à distance (sans port ouvert ni VPN)
+
+- `tunnel.rs` (iroh 1.6, QUIC, relais publics de secours) : seul module qui utilise tokio. L'hôte relaie chaque flux iroh vers `127.0.0.1:<port>` ; le client ouvre un écouteur local relié à l'hôte puis réutilise le protocole existant tel quel.
+- Identité de l'hôte : clé `tunnel_secret` de `reglages.txt` ; l'identifiant public est écrit dans `hote.id` et affiché dans « Cet ordinateur ».
+- Cible d'un ordinateur : `adresse#identifiant` (`client::spec` / `split_spec`). Réseau local d'abord (1,5 s), puis tunnel (`client::resolve_with`). Les mobiles passent la même chaîne.
+- `attempts.rs` : limite globale d'essais de mot de passe (5 échecs, 60 s de blocage). Elle est globale car via le tunnel tous les clients arrivent de 127.0.0.1.
+- Allumage (Wake-on-LAN) : réseau local seulement, jamais par le tunnel.
+- Conception : `docs/superpowers/specs/2026-12-03-connexion-distante-design.md`.
 
 ## Mises à jour
 
