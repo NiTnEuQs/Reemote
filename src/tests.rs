@@ -87,3 +87,45 @@ fn monitors_roundtrip() {
     assert_eq!(decode_monitors(&m), Some((names, 1)));
     assert!(decode_monitors(&[MSG_MONITORS, 3, 0, 5]).is_none());
 }
+
+#[test]
+fn tunnel_relaie_octets_en_boucle() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    // Petit serveur d'écho local, derrière le tunnel de l'hôte.
+    let echo = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = echo.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((mut s, _)) = echo.accept() {
+            let mut buf = [0u8; 5];
+            if s.read_exact(&mut buf).is_ok() {
+                let _ = s.write_all(&buf);
+            }
+        }
+    });
+
+    let host = crate::tunnel::start_host_tunnel(crate::tunnel::new_secret(), port).unwrap();
+    let local = crate::tunnel::open_client_tunnel_addr(host.addr()).unwrap();
+
+    let mut c = std::net::TcpStream::connect_timeout(&local, Duration::from_secs(5)).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    c.write_all(b"salut").unwrap();
+    let mut got = [0u8; 5];
+    c.read_exact(&mut got).unwrap();
+    assert_eq!(&got, b"salut");
+}
+
+#[test]
+fn identifiant_invalide_renvoie_erreur() {
+    assert!(crate::tunnel::open_client_tunnel("pas-un-id").is_err());
+    assert!(crate::tunnel::open_client_tunnel("").is_err());
+}
+
+#[test]
+fn identifiant_hote_stable_pour_une_cle() {
+    let s = crate::tunnel::new_secret();
+    assert_eq!(crate::tunnel::id_from_secret(s), crate::tunnel::id_from_secret(s));
+    assert_ne!(crate::tunnel::id_from_secret(s), crate::tunnel::id_from_secret(crate::tunnel::new_secret()));
+}
