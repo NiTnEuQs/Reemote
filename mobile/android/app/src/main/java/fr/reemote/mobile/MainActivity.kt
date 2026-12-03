@@ -90,7 +90,7 @@ private fun App(store: Store) {
         scope.launch {
             val saved = if (password == null) m.saved else null
             val h = withContext(Dispatchers.IO) {
-                Core.connect(m.address, password, saved, if (wake) m.mac else null)
+                Core.connect(m.target, password, saved, if (wake) m.mac else null)
             }
             if (connecting == null) { // annulé entre-temps
                 if (h != 0L) Core.close(h)
@@ -142,7 +142,7 @@ private fun App(store: Store) {
         while (true) {
             val list = machines
             presence = coroutineScope {
-                list.map { m -> async(Dispatchers.IO) { m.address to Core.probe(m.address) } }.awaitAll().toMap()
+                list.map { m -> async(Dispatchers.IO) { m.target to Core.probe(m.target) } }.awaitAll().toMap()
             }
             delay(5000)
         }
@@ -187,7 +187,7 @@ private fun App(store: Store) {
             items(machines, key = { it.id }) { m ->
                 MachineCard(
                     m,
-                    presence[m.address],
+                    presence[m.target],
                     onConnect = { connectClicked(m, false) },
                     onWakeConnect = { connectClicked(m, true) },
                     onWake = {
@@ -215,7 +215,7 @@ private fun App(store: Store) {
 
     editing?.let { m ->
         EditDialog(m, onDismiss = { editing = null }, onSave = { new ->
-            val keepKey = machines.find { it.id == new.id }?.let { if (it.address == new.address) it.saved else null }
+            val keepKey = machines.find { it.id == new.id }?.let { if (it.address == new.address && it.remoteId == new.remoteId) it.saved else null }
             val fixed = new.copy(saved = keepKey)
             update(if (machines.any { it.id == new.id }) machines.map { if (it.id == new.id) fixed else it } else machines + fixed)
             editing = null
@@ -338,7 +338,7 @@ private fun MachineCard(
                         Spacer(Modifier.width(6.dp))
                         Text(label, color = color, fontSize = 13.sp)
                     }
-                    Text(m.address, color = Muted, fontSize = 14.sp)
+                    Text(if (m.address.isBlank()) "À distance" else m.address, color = Muted, fontSize = 14.sp)
                     if (m.saved != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Lock, null, tint = Muted, modifier = Modifier.size(12.dp))
@@ -381,6 +381,7 @@ private fun EditDialog(m: Machine, onDismiss: () -> Unit, onSave: (Machine) -> U
     var name by remember { mutableStateOf(m.name) }
     var address by remember { mutableStateOf(m.address) }
     var mac by remember { mutableStateOf(m.mac) }
+    var remoteId by remember { mutableStateOf(m.remoteId) }
     var error by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -388,8 +389,10 @@ private fun EditDialog(m: Machine, onDismiss: () -> Unit, onSave: (Machine) -> U
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Nom") }, placeholder = { Text("PC du bureau") }, singleLine = true)
-                OutlinedTextField(address, { address = it }, label = { Text("Adresse IP") }, placeholder = { Text("192.168.1.42") },
+                OutlinedTextField(address, { address = it }, label = { Text("Adresse IP (réseau local)") }, placeholder = { Text("192.168.1.42") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                OutlinedTextField(remoteId, { remoteId = it }, label = { Text("Identifiant à distance (facultatif)") },
+                    placeholder = { Text("Collez l'identifiant affiché sur l'ordinateur") }, singleLine = true)
                 OutlinedTextField(mac, { mac = it }, label = { Text("Adresse MAC (pour l'allumer)") },
                     placeholder = { Text("AA:BB:CC:DD:EE:FF") }, singleLine = true)
                 Text("Ces informations s'affichent dans « Cet ordinateur » sur le PC ou Mac.", color = Muted, fontSize = 12.sp)
@@ -399,9 +402,9 @@ private fun EditDialog(m: Machine, onDismiss: () -> Unit, onSave: (Machine) -> U
         confirmButton = {
             TextButton(onClick = {
                 when {
-                    name.isBlank() || address.isBlank() -> error = "Le nom et l'adresse sont obligatoires."
+                    name.isBlank() || (address.isBlank() && remoteId.isBlank()) -> error = "Le nom et l'adresse (ou l'identifiant à distance) sont obligatoires."
                     mac.isNotBlank() && !isValidMac(mac.trim()) -> error = "Adresse MAC invalide."
-                    else -> onSave(m.copy(name = name.trim(), address = address.trim(), mac = mac.trim().uppercase()))
+                    else -> onSave(m.copy(name = name.trim(), address = address.trim(), remoteId = remoteId.trim(), mac = mac.trim().uppercase()))
                 }
             }) { Text("Enregistrer") }
         },
